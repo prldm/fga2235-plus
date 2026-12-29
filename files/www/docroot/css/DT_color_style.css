@@ -330,7 +330,7 @@ body { background-color: transparent !important; background-image: none !importa
 a { color: #6ee7b7 !important; }
 a:hover, a:focus { color: #a7f3d0 !important; }
 
-/* Top bar: distinct deep teal, Telekom logo replaced with plain device label */
+/* Top bar: distinct deep teal, Telekom logo replaced with the model name */
 .rleft {
   background: linear-gradient(90deg, #0b2f2c 0%, #115e59 55%, #0c2b28 100%) !important;
   border-bottom: 2px solid #14b8a6 !important;
@@ -550,3 +550,41 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
 .nav-tabs > .active > a, .nav-tabs > .active > a:hover, .nav-tabs > .active > a:focus { background-color: #1c2629 !important; color: #ffffff !important; border-color: #2f4448 !important; }
 .popUpBGB2B { background-color: #000000 !important; }
 .modal-body .subinfos, .subinfos { color: #cbd5d8 !important; }
+
+/* Model name in the top bar */
+.rleft::after {
+  content: "FGA2235";
+  position: absolute;
+  left: 20px;
+  line-height: 70px;
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* same left edge as the cards, whose width follows the window */
+@media (min-width: 768px) { .rleft::after { left: calc(50% - 362px); } }
+@media (min-width: 980px) { .rleft::after { left: calc(50% - 470px); } }
+@media (min-width: 1200px) { .rleft::after { left: calc(50% - 585px); } }
+
+/* Errors and warnings keep their meaning */
+.modal-body .control-group.error label, .modal-body .control-group.error .control-label,
+.modal-body .control-group.error .help-inline, .modal-body .control-group.error .help-block,
+.modal-body .text-error { color: #fca5a5 !important; }
+.control-group.error input, .control-group.error select, .control-group.error textarea { border-color: #ef4444 !important; }
+.modal-body .control-group.warning label, .modal-body .control-group.warning .control-label,
+.modal-body .control-group.warning .help-inline { color: #fde68a !important; }
+.modal-body .alert-error, .modal-body .alert-danger { color: #fecaca !important; }
+.modal-body .alert-warning { color: #fde68a !important; }
+.modal-body .alert-success, .modal-body .alert-info { color: #99f6e4 !important; }
+.table tbody tr.error > td, .table tbody tr.error:hover > td { background-color: #3b1219 !important; color: #fecaca !important; }
+.table tbody tr.warning > td, .table tbody tr.warning:hover > td { background-color: #3a2a0a !important; color: #fde68a !important; }
+.table tbody tr.success > td, .table tbody tr.success:hover > td { background-color: #052e2b !important; color: #99f6e4 !important; }
+.table tbody tr.info > td, .table tbody tr.info:hover > td { background-color: #0e2a2b !important; color: #99f6e4 !important; }
+.btn-danger { background-color: #991b1b !important; border-color: #ef4444 !important; color: #ffffff !important; }
+.btn-danger:hover, .btn-danger:focus { background-color: #b91c1c !important; border-color: #fca5a5 !important; }
+
+/* Port drawings and loading covers */
+.modal-body .socket p { color: #1a1a1a !important; }
+.loading-wrapper { background: rgba(10, 14, 16, .75) !important; }
+.modal .loading, .smallcard .loading { background-color: #12171b !important; }
