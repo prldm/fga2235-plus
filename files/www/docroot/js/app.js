@@ -386,7 +386,7 @@
   menu = h("nav", { "class": "x-menu" }); view = h("main", { "class": "x-view" }); toast = h("div", { "class": "x-toast", role: "status" });
   root.append(menu, view); document.body.append(toast);
   var info = h("span", {});
-  root.after(h("footer", { "class": "x-footer" }, h("a", { href: "https://github.com/prldm/fga2235-plus", target: "_blank", rel: "noreferrer" }, "fga2235-plus"), info));
+  document.body.append(h("footer", { "class": "x-footer" }, h("a", { href: "https://github.com/prldm/fga2235-plus", target: "_blank", rel: "noreferrer" }, "fga2235-plus"), info));
 
   // the rings in the header lead to the status page
   var rings = document.querySelector(".topbar-rings");
