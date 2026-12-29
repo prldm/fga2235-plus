@@ -3,11 +3,12 @@
 Web UI enhancements and tuning for the Technicolor FGA2235 (GCNT-R) router. Unofficial, made for firmware 19.5.1031, needs root access.
 
 - **System Status**: CPU, RAM, connection table, uptime
-- **DNS Status**: live response times, DNS server and rebind protection settings
+- **DNS Status**: live response times, DNS servers, Telekom DNS switch, rebind protection
 - **Optical Signal**: signal levels, module temperature, alarms
 - **Traffic**: live WAN graph, connections and speed per device
 - **Services**: switches for optional services, status of the essential ones
 - **Telekom Hotspot**: on/off switch for the hidden public hotspot
+- **DuckDNS**: easy setup for IPv4 and IPv6, reports a refused token
 - **Dark theme**
 - **Wi-Fi password fix**: the stock Wireless dialog could save the encrypted password as the real one
 - **Larger connection table** and shorter UDP timeouts
