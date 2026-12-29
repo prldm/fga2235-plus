@@ -1,0 +1,400 @@
+// The web UI: loads once, then only fetches the data of the page being shown.
+(function () {
+  var MENU = [
+    ["Dashboard", "dashboard", "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"],
+    ["Traffic", "traffic", "M4 20V10M10 20V4M16 20v-7M21 20H3"],
+    ["Internet", null, "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3.6 9h16.8M3.6 15h16.8M12 3a17 17 0 0 0 0 18M12 3a17 17 0 0 1 0 18",
+      [["Connection", "wan"], ["Dynamic DNS", "ddns"], ["IPTV", "iptv"], ["Optical signal", "optical"]]],
+    ["Wireless", null, "M12 18h.01M9.2 15.2a4 4 0 0 1 5.6 0M6.3 12.3a8 8 0 0 1 11.4 0M3.5 9.5a12 12 0 0 1 17 0",
+      [["Networks", "networks"], ["Guest network", "guest"], ["Clients", "wclients"], ["MAC filter", "access"], ["Nearby networks", "nearby"], ["Telekom hotspot", "hotspot"]]],
+    ["LAN", null, "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+      [["Address and DHCP", "lan"], ["Devices", "clients"], ["Ports", "ports"], ["Routing", "routing"]]],
+    ["NAT", null, "M4 8h13l-3-3M20 16H7l3 3",
+      [["Port forwarding", "forwarding"], ["UPnP", "upnp"], ["DMZ", "dmz"], ["ALG", "alg"]]],
+    ["Firewall", "firewall", "M12 3l8 3v6c0 5-3.500 8-8 9c-4.500-1-8-4-8-9V6z"],
+    ["USB sharing", "sharing", "M4 7h6l2 2h8v10H4z"],
+    ["Telephony", "telephony", "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"],
+    ["System", null, "M4 5h16v10H4zM8 20h8M12 15v5",
+      [["Status", "status"], ["Administration", "admin"], ["Time", "time"], ["Backup and restart", "maintenance"], ["Log", "log"], ["Diagnostics", "diagnostics"]]]
+  ];
+  var REFRESH = { dashboard: 1, wclients: 1, clients: 1, traffic: 1 };
+  var cache = {}, loading = {}, dirty = false, lists = 0, page, history = [], last, lastConns, ticks = 0;
+  var root = document.getElementById("app"), menu, view, toast;
+
+  function h(tag, attrs) {
+    var e = document.createElement(tag), i;
+    for (i in attrs) {
+      if (i.slice(0, 2) === "on") { e[i] = attrs[i]; } else if (attrs[i] !== undefined && attrs[i] !== null) { e.setAttribute(i, attrs[i]); }
+    }
+    for (i = 2; i < arguments.length; i++) {
+      [].concat(arguments[i]).forEach(function (c) { if (c !== null && c !== undefined) { e.append(c); } });
+    }
+    return e;
+  }
+
+  function icon(path) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    s.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", path); s.append(p);
+    return s;
+  }
+
+  function say(text, bad) {
+    toast.textContent = text;
+    toast.className = "x-toast show" + (bad ? " bad" : "");
+    clearTimeout(say.timer);
+    say.timer = setTimeout(function () { toast.className = "x-toast"; }, 5000);
+  }
+
+  function answer(r) {
+    if (r.redirected || (r.headers.get("content-type") || "").indexOf("json") < 0) { location.reload(); throw new Error("signed out"); }
+    return r.json();
+  }
+
+  // Sends one change of a card; resolves with the error text, if there is one
+  function post(card, what, data) {
+    var body = { CSRFtoken: token(), _page: page, _card: card.title, _do: what }, id = page;
+    Object.keys(data || {}).forEach(function (k) { body[k] = data[k]; });
+    say(card.busy_text || "Saving");
+    return fetch("/ajax/app.lua", { method: "POST", body: new URLSearchParams(body) }).then(answer).then(function (r) {
+      if (r.error) { say(r.error, true); return r.error; }
+      say("Saved");
+      if (r.move) { say("The router moves to " + r.move); setTimeout(function () { location.href = "https://" + r.move + "/"; }, 12000); return; }
+      dirty = false; cache = {};
+      [300, 4000].forEach(function (ms) { setTimeout(function () { if (page === id) { load(id, true); } }, ms); });
+    }).catch(function () { say("The router did not answer. Check the setting again in a few seconds.", true); return "No answer"; });
+  }
+
+  function token() { return document.querySelector("meta[name=CSRFtoken]").content; }
+
+  // ---- drawing
+  function cell(v) {
+    if (v === null || typeof v !== "object") { return String(v === undefined || v === null || v === "" ? "-" : v); }
+    var e = h(v.go ? "a" : "span", { "class": v.go ? "x-link" : "" }, h("i", { "class": "x-dot " + v.s }), v.t);
+    if (v.go) { e.onclick = function () { show(v.go); }; }
+    return e;
+  }
+
+  function toggle(on, changed) {
+    var b = h("button", { type: "button", "class": "x-switch" + (on ? " on" : ""), role: "switch", "aria-checked": !!on });
+    b.flip = function () { on = !on; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); };
+    b.onclick = function () {
+      b.flip();
+      if (changed) { changed(on, b); }
+    };
+    b.value2 = function () { return on ? "1" : "0"; };
+    return b;
+  }
+
+  function button(text, click, cls) { return h("button", { type: "button", "class": cls || "x-btn", onclick: click }, text); }
+
+  // A button that asks first, in place
+  function ask(text, question, click, cls) {
+    var box = h("span", { "class": "x-ask" });
+    function first() { box.replaceChildren(button(text, function () { if (question) { second(); } else { click(); } }, cls)); }
+    function second() {
+      box.replaceChildren(h("em", {}, question), button("Cancel", first), button(text, function () { first(); click(); }, "x-btn bad"));
+      dirty = true;
+    }
+    first();
+    return box;
+  }
+
+  function input(f, value) {
+    var e, id;
+    if (f.type === "switch") { e = toggle(value === "1", function () { dirty = true; if (e.changed) { e.changed(); } }); return e; }
+    if (f.type === "select") {
+      e = h("select", {}, f.options.map(function (o) { return h("option", { value: o[0] }, o[1]); }));
+      if (!f.options.some(function (o) { return o[0] === value; })) { e.prepend(h("option", { value: value }, value || "Not set")); }
+      e.value = value;
+    } else {
+      if (f.options && f.options.length) { id = "x-list" + (++lists); }
+      e = h("input", { type: f.type, value: value, list: id, autocomplete: f.type === "password" ? "new-password" : "off", spellcheck: "false" });
+    }
+    e.oninput = function () { dirty = true; if (e.changed) { e.changed(); } };
+    e.value2 = function () { return e.value; };
+    if (id) { e.after2 = h("datalist", { id: id }, f.options.map(function (o) { return h("option", { value: o[0], label: o[1] }); })); }
+    if (f.reveal) { e.after2 = button("Show", function () { e.type = e.type === "password" ? "text" : "password"; this.textContent = e.type === "password" ? "Show" : "Hide"; }, "x-eye"); }
+    return e;
+  }
+
+  // Rows of fields; read() gives their values
+  function fields(list, values) {
+    var inputs = {}, rows = [], more = [];
+    list.forEach(function (f) {
+      var e, row;
+      if (f["static"]) { return; }
+      e = inputs[f.name] = input(f, (values ? values[f.name] : f.value) || "");
+      row = h("tr", { "class": f.type === "switch" ? "x-sw" : "" }, h("td", {}, f.label), h("td", { "class": f.reveal ? "x-reveal" : "" }, e, e.after2, f.hint ? h("small", {}, f.hint) : null));
+      row.when = f.when; (f.more ? more : rows).push(row);
+    });
+    function update() {
+      rows.concat(more).forEach(function (r) { if (r.when && inputs[r.when[0]]) { r.hidden = inputs[r.when[0]].value2() !== r.when[1] || inputs[r.when[0]].closest("tr").hidden; } });
+    }
+    var box = h("div", {}, h("table", { "class": "x-kv x-form" }, rows));
+    if (more.length) { box.append(h("details", {}, h("summary", {}, "Advanced"), h("table", { "class": "x-kv x-form" }, more))); }
+    Object.keys(inputs).forEach(function (n) { inputs[n].changed = update; });
+    update();
+    box.inputs = inputs;
+    box.read = function () { var d = {}; Object.keys(inputs).forEach(function (n) { d[n] = inputs[n].value2(); }); return d; };
+    return box;
+  }
+
+  function editor(card, list, values, label, send, cancel) {
+    var box = fields(list, values), error = h("em", { "class": "x-error" }), save;
+    save = button(label, function () {
+      save.disabled = true; error.textContent = "";
+      send(box.read()).then(function (err) { save.disabled = false; error.textContent = err || ""; });
+    }, "x-save");
+    box.append(h("div", { "class": "x-foot" }, error, cancel ? button("Cancel", cancel) : null, save));
+    return box;
+  }
+
+  function form(card) {
+    var box;
+    if (!card.auto) { return editor(card, card.form, null, card.submit || "Save", function (d) { return post(card, "form", d); }); }
+    box = fields(card.form);
+    Object.keys(box.inputs).forEach(function (n) { box.inputs[n].changed = function () { dirty = false; post(card, "form", box.read()); }; });
+    return box;
+  }
+
+  // Table with rows to add, edit and delete
+  function rows(card) {
+    var cols = card.list.filter(function (f) { return f.type !== "password"; }), canEdit = !card.noedit;
+    var body = h("tbody", {}), span = cols.length + 1, open;
+    function close() { if (open) { open.remove(); open = null; dirty = false; } }
+    function edit(item, after) {
+      close();
+      var values = item ? item.v : {}, e = editor(card, card.list, item ? values : null, "Save", function (d) {
+        d._row = item ? item.id : "";
+        return post(card, "row", d);
+      }, close);
+      open = h("tr", { "class": "x-editor" }, h("td", { colspan: span }, e));
+      if (after) { after.after(open); } else { body.prepend(open); }
+      dirty = true;
+      var first = e.querySelector("input, select"); if (first) { first.focus(); }
+    }
+    card.items = Array.isArray(card.items) ? card.items : [];
+    card.items.forEach(function (item) {
+      var tr = h("tr", {}, cols.map(function (f) {
+        var v = item.v[f.name], o;
+        if (f.type === "switch") {
+          return h("td", {}, toggle(v === "1", function (on, b) {
+            var d = { _row: item.id }; d[f.name] = on ? "1" : "0"; b.disabled = true;
+            post(card, "row", d).then(function (err) { b.disabled = false; if (err) { b.flip(); } });
+          }));
+        }
+        if (f.type === "select") { o = f.options.filter(function (x) { return x[0] === v; })[0]; v = o ? o[1] : v; }
+        return h("td", {}, cell(v));
+      }));
+      tr.append(h("td", { "class": "x-tools" }, canEdit ? button("Edit", function () { edit(item, tr); }) : null,
+        card.fixed && !card.candel ? null : ask("Delete", "Delete it?", function () { post(card, "delete", { _row: item.id }); })));
+      body.append(tr);
+    });
+    if (!card.items.length) { body.append(h("tr", {}, h("td", { colspan: span, "class": "x-empty" }, "Nothing here yet"))); }
+    card.head = card.fixed ? null : button("Add", function () { edit(null); }, "x-link");
+    return h("div", { "class": "x-scroll" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map(function (f) { return h("th", {}, f.label); }), h("th", {}))), body));
+  }
+
+  function save_as(card, a) {
+    say("Preparing the file");
+    fetch(a.download, { method: "POST", body: new URLSearchParams({ action: a.post, CSRFtoken: token() }) }).then(function (r) {
+      if (!r.ok || (r.headers.get("content-type") || "").indexOf("html") > 0) { throw new Error("no file"); }
+      return r.blob();
+    }).then(function (b) {
+      var link = h("a", { href: URL.createObjectURL(b), download: a.file });
+      link.click(); setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000); say("Downloaded");
+    }).catch(function () { say("The router gave no file", true); });
+  }
+
+  // The router restarts: wait until it answers again
+  function away() {
+    clearTimeout(say.timer); toast.textContent = "The router restarts. This page comes back by itself."; toast.className = "x-toast show";
+    page = null;
+    setTimeout(function () { setInterval(function () { fetch("/login.lp", { cache: "no-store" }).then(function () { location.reload(); }).catch(function () {}); }, 5000); }, 45000);
+  }
+
+  function upload(card) {
+    var u = card.upload, file = h("input", { type: "file" });
+    file.onchange = function () { dirty = true; };
+    return h("div", { "class": "x-foot x-upload" }, file, ask(u.label, u.confirm, function () {
+      if (!file.files[0]) { say("Choose a file first", true); return; }
+      var d = new FormData(); d.append("CSRFtoken", token()); d.append(u.field, file.files[0]);
+      say("Sending the file");
+      fetch(u.url, { method: "POST", body: d }).then(function (r) { return r.text(); }).then(function (t) {
+        if (t.indexOf('"success":"true"') < 0) { say("The router refused the file", true); } else { away(); }
+      }).catch(function () { say("The file could not be sent", true); });
+    }));
+  }
+
+  // The password itself never leaves the browser: SRP proves the old one and sends a verifier of the new one
+  function login(card) {
+    var list = [{ name: "a", label: "Current password", type: "password" }, { name: "b", label: "New password", type: "password", hint: "At least 12 characters with upper and lower case, a number and a symbol" },
+      { name: "c", label: "New password again", type: "password" }];
+    return editor(card, list, {}, "Change", function (d) {
+      if (d.b !== d.c) { return Promise.resolve("The two new passwords are different"); }
+      if (d.b.length < 12 || !/[a-z]/.test(d.b) || !/[A-Z]/.test(d.b) || !/\d/.test(d.b) || !/[^\w]|_/.test(d.b)) { return Promise.resolve("The new password is too simple"); }
+      return new Promise(function (done) {
+        $.getScript("/js/srp-min.js").done(function () {
+          var srp = new SRP();
+          srp.success = function () { srp.generateSaltAndVerifier("/password.lp", card.login, d.b); };
+          srp.passwordchanged = function () { dirty = false; done(); say("Password changed, sign in again"); setTimeout(function () { location.reload(); }, 2500); };
+          srp.error_message = function () { done("The current password is wrong or the router refused the new one"); };
+          srp.identify("/password.lp", card.login, d.a);
+        }).fail(function () { done("The router did not answer"); });
+      });
+    });
+  }
+
+  function table(cols, rows) {
+    return h("div", { "class": "x-scroll" }, h("table", {},
+      cols.length ? h("tr", {}, cols.map(function (c) { return h("th", {}, c); })) : null,
+      rows.length ? rows.map(function (r) { return h("tr", {}, r.map(function (v) { return h("td", {}, cell(v)); })); })
+        : h("tr", {}, h("td", { colspan: cols.length || 1, "class": "x-empty" }, "Nothing here yet"))));
+  }
+
+  function speed(b) { return (Math.max(b, 0) * 8 / 1e6).toFixed(1) + " Mbit/s"; }
+  function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : (b / 1048576).toFixed(1) + " MB"; }
+
+  // "mac ip name tcp udp other down up" per line
+  function conns(text) {
+    var now = Date.now() / 1000, cur = { t: now, dev: {} }, dt = lastConns ? now - lastConns.t : 0;
+    var rows = text.split("\n").filter(Boolean).map(function (l) {
+      var f = l.split(" "), o = lastConns && lastConns.dev[f[0]], d = +f[6], u = +f[7];
+      cur.dev[f[0]] = [d, u];
+      var vd = o && dt > 1 ? (d - o[0]) / dt : 0, vu = o && dt > 1 ? (u - o[1]) / dt : 0;
+      return { sort: vd + vu + (d + u) / 1e9, cells: [f[2] === "*" ? f[0] : f[2], f[1], f[3], f[4], speed(vd), speed(vu), size(d), size(u)] };
+    }).sort(function (a, b) { return b.sort - a.sort; });
+    lastConns = cur;
+    return table(["Device", "IP address", "TCP", "UDP", "Down", "Up", "Down total", "Up total"], rows.map(function (r) { return r.cells; }));
+  }
+
+  function drawChart() {
+    var c = document.getElementById("x-chart"), max = 1, scale = window.devicePixelRatio || 1;
+    if (!c) { return; }
+    c.width = c.clientWidth * scale; c.height = c.clientHeight * scale;
+    var g = c.getContext("2d"), w = c.clientWidth, ht = c.clientHeight;
+    g.scale(scale, scale);
+    history.forEach(function (p) { max = Math.max(max, p[0], p[1]); });
+    max *= 1.1; g.font = "11px sans-serif";
+    for (var i = 0; i <= 3; i++) {
+      var y = 8 + i * (ht - 18) / 3;
+      g.strokeStyle = "#2b3035"; g.lineWidth = 1; g.beginPath(); g.moveTo(32, y); g.lineTo(w, y); g.stroke();
+      g.fillStyle = "#9aa3ab"; g.fillText((max * (3 - i) / 3).toFixed(max < 10 ? 1 : 0), 0, y + 4);
+    }
+    ["#7fa6d0", "#4ade80"].forEach(function (color, s) {
+      g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+      history.forEach(function (p, n) {
+        var x = 32 + n * (w - 34) / 59, y = ht - 10 - p[s] / max * (ht - 18);
+        if (n) { g.lineTo(x, y); } else { g.moveTo(x, y); }
+      });
+      g.stroke();
+    });
+    var now = history[history.length - 1] || [0, 0];
+    document.getElementById("x-now").textContent = "Down " + now[0].toFixed(1) + ", up " + now[1].toFixed(1) + " Mbit/s";
+  }
+
+  function draw(card) {
+    var body = [], foot = h("div", { "class": "x-foot" }), t, find;
+    if (card.kv) { body.push(h("table", { "class": "x-kv" }, card.kv.map(function (r) { return h("tr", {}, h("td", {}, r[0]), h("td", {}, cell(r[1]))); }))); }
+    if (card.ports) { body.push(h("div", { "class": "x-ports" }, card.ports.map(function (p) { return h("div", { "class": p[2] ? "up" : "" }, h("b", {}, p[0]), p[1]); }))); }
+    if (card.chart) {
+      body.push(h("canvas", { id: "x-chart", role: "img", "aria-label": "Internet speed over the last five minutes" }),
+        h("p", { "class": "x-legend" }, h("i", { "class": "x-dot down" }), "down ", h("i", { "class": "x-dot on" }), "up ", h("b", { id: "x-now" })));
+    }
+    if (card.conns !== undefined) { body.push(conns(card.conns)); }
+    if (card.form) { body.push(form(card)); }
+    if (card.login) { body.push(login(card)); }
+    if (card.list) { body.push(rows(card)); }
+    if (card.cols) {
+      t = table(card.cols, card.rows);
+      if (card.search) {
+        t.classList.add("x-log");
+        find = h("input", { type: "search", placeholder: "Search", "class": "x-search" });
+        find.oninput = function () {
+          var q = find.value.toLowerCase();
+          t.querySelectorAll("tr").forEach(function (r, i) { if (i) { r.hidden = r.textContent.toLowerCase().indexOf(q) < 0; } });
+        };
+        body.push(find);
+      }
+      body.push(t);
+    }
+    if (card.note) { body.push(h("p", { "class": "x-note" }, card.note)); }
+    (card.actions || []).forEach(function (a) {
+      foot.append(ask(a.label, a.confirm, function () {
+        if (a.download) { save_as(card, a); return; }
+        post(card, "run", { _name: a.name }).then(function (err) { if (!err && a.away) { away(); } });
+      }));
+    });
+    if (foot.childNodes.length) { body.push(foot); }
+    if (card.upload) { body.push(upload(card)); }
+    var link = card.head || (card.go ? h("a", { "class": "x-link", onclick: function () { show(card.go); } }, "Details") : null);
+    return h("section", { "class": "x-card" + (card.half ? " half" : "") }, h("h3", {}, card.title, link), h("div", { "class": "x-body" }, body));
+  }
+
+  function render(id) {
+    // keep what is being typed or chosen
+    if (dirty && view.dataset.page === id) { return; }
+    view.dataset.page = id;
+    view.replaceChildren.apply(view, cache[id] ? cache[id].map(draw) : [h("p", { "class": "x-empty" }, "Loading...")]);
+    drawChart();
+  }
+
+  // ---- data
+  function load(id, silent) {
+    if (loading[id]) { return; }
+    loading[id] = true;
+    fetch("/ajax/app.lua?page=" + id + (silent ? "&auto_update=true" : "")).then(answer).then(function (data) {
+      cache[id] = data;
+      if (page === id) {
+        render(id);
+        if (data.some(function (c) { return c.busy; })) { setTimeout(function () { if (page === id) { load(id, true); } }, 1500); }
+      }
+    }).catch(function () { if (!cache[id] && page === id) { say("The router did not answer", true); } })
+      .then(function () { loading[id] = false; });
+  }
+
+  function show(id) {
+    page = id; dirty = false;
+    sessionStorage.setItem("page", id);
+    drawMenu(); render(id); load(id);
+  }
+
+  function live() {
+    fetch("/ajax/app.lua?page=live&auto_update=true").then(answer).then(function (n) {
+      if (last && n.t > last.t) {
+        var dt = n.t - last.t, dc = n.total - last.total;
+        history.push([Math.max(n.rx - last.rx, 0) * 8 / 1e6 / dt, Math.max(n.tx - last.tx, 0) * 8 / 1e6 / dt]);
+        if (history.length > 60) { history.shift(); }
+        window.showRings([dc > 0 ? Math.round((dc - (n.idle - last.idle)) * 100 / dc) : 0, n.ram, n.conns]);
+        drawChart();
+      }
+      last = n;
+    }).catch(function () {});
+  }
+
+  function drawMenu() {
+    menu.replaceChildren.apply(menu, MENU.map(function (m) {
+      var subs = m[3] || [], open = m[1] === page || subs.some(function (s) { return s[1] === page; });
+      function entry(id, cls) { return { type: "button", "class": cls, onclick: function () { show(id); }, onmouseenter: function () { if (!cache[id] && id !== "traffic") { load(id, true); } } }; }
+      var first = m[1] || subs[0][1];
+      return h("div", {}, h("button", entry(first, "x-group" + (open ? " open" : "")), icon(m[2]), m[0]),
+        open && subs.length ? h("div", { "class": "x-subs" }, subs.map(function (s) { return h("button", entry(s[1], s[1] === page ? "current" : ""), s[0]); })) : null);
+    }));
+  }
+
+  menu = h("nav", { "class": "x-menu" }); view = h("main", { "class": "x-view" }); toast = h("div", { "class": "x-toast", role: "status" });
+  root.append(menu, view); document.body.append(toast);
+
+  // the rings in the header lead to the status page
+  var rings = document.querySelector(".topbar-rings");
+  if (rings) { rings.removeAttribute("data-toggle"); rings.removeAttribute("data-remote"); rings.onclick = function () { show("status"); }; }
+
+  var saved = sessionStorage.getItem("page");
+  show(MENU.some(function (m) { return m[1] === saved || (m[3] || []).some(function (s) { return s[1] === saved; }); }) ? saved : "dashboard");
+  live(); setTimeout(live, 1000);
+  setInterval(function () {
+    if (document.hidden || !page) { return; }
+    live();
+    if (++ticks % 3 === 0 && REFRESH[page]) { load(page, true); }
+  }, 5000);
+})();

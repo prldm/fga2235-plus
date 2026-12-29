@@ -612,8 +612,8 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
 .fixheigh::before, .fixheigh::after { display: none !important; }
 .topbar-name { order: 1; display: flex; align-items: center; gap: 10px; color: #ffffff; font-size: 18px; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
 .topbar-name svg { stroke: #ffffff; }
-.topbar-rings { order: 2; display: flex; gap: 26px; margin-left: 40px; cursor: pointer; }
-.topbar-leds { order: 3; display: flex; align-items: center; gap: 8px; margin: 0 18px 0 auto !important; }
+.topbar-rings { order: 2; display: flex; gap: 26px; margin-left: auto; cursor: pointer; }
+.topbar-leds { order: 3; display: flex; align-items: center; gap: 8px; margin: 0 18px 0 34px !important; }
 .topbar-leds label { margin: 0 !important; color: #ffffff !important; }
 .topbar-leds .switchOn, .topbar-leds .switcherOn { background-color: #a9c6e6 !important; color: #0f2438 !important; border-color: #dbe7f3 !important; }
 .fixheigh .signin { order: 4; float: none; margin: 0 !important; padding: 0 !important; }
@@ -628,4 +628,4 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
 .ring small { color: #dbe7f3; font-size: 12px; }
 .ring-warn .ring-value { stroke: #fbbf24; }
 .ring-bad .ring-value { stroke: #f87171; }
-@media (max-width: 767px) { .topbar-rings { gap: 10px; margin-left: 14px; } .ring div, .topbar-leds label { display: none; } }
+@media (max-width: 767px) { .topbar-rings { gap: 10px; } .ring div, .topbar-leds label { display: none; } }

@@ -43,27 +43,37 @@ local function conns()
   end
   f = open("/proc/net/nf_conntrack", "r")
   if f then
-    for l in f:lines() do
-      local proto = l:match("^%S+%s+%d+%s+(%S+)")
-      local s1, b1, s2, b2 = l:match("src=(%S+).-bytes=(%d+).-src=(%S+).-bytes=(%d+)")
-      if s1 then
-        local ip, up, down
-        if mac_of[s1] then ip, up, down = s1, b1, b2
-        elseif mac_of[s2] then ip, up, down = s2, b2, b1 end
-        if ip then
-          local mac = mac_of[ip]
-          local d = dev[mac]
-          if not d then
-            local n = name_of[mac] or {}
-            d = { ip = n.ip or ip, name = n.name or "*", tcp = 0, udp = 0, other = 0, up = 0, down = 0 }
-            dev[mac] = d
+    -- 64 KB at a time: faster than f:lines(), and never holds the whole list
+    local rest = ""
+    while true do
+      local block = f:read(65536)
+      if not block then break end
+      block = rest .. block
+      local last = 1
+      for l, stop in block:gmatch("([^\n]*)\n()") do
+        last = stop
+        local proto = l:match("^%S+%s+%d+%s+(%S+)")
+        local s1, b1, s2, b2 = l:match("src=(%S+).-bytes=(%d+).-src=(%S+).-bytes=(%d+)")
+        if s1 then
+          local ip, up, down
+          if mac_of[s1] then ip, up, down = s1, b1, b2
+          elseif mac_of[s2] then ip, up, down = s2, b2, b1 end
+          if ip then
+            local mac = mac_of[ip]
+            local d = dev[mac]
+            if not d then
+              local n = name_of[mac] or {}
+              d = { ip = n.ip or ip, name = n.name or "*", tcp = 0, udp = 0, other = 0, up = 0, down = 0 }
+              dev[mac] = d
+            end
+            local k = (proto == "tcp" or proto == "udp") and proto or "other"
+            d[k] = d[k] + 1
+            d.up = d.up + tonumber(up)
+            d.down = d.down + tonumber(down)
           end
-          local k = (proto == "tcp" or proto == "udp") and proto or "other"
-          d[k] = d[k] + 1
-          d.up = d.up + tonumber(up)
-          d.down = d.down + tonumber(down)
         end
       end
+      rest = block:sub(last)
     end
     f:close()
   end

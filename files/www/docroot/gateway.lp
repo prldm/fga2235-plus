@@ -194,6 +194,12 @@ if ngx.var.request_method == "GET" and ngx.req.get_uri_args().action == "schedul
   ngx.exit(ngx.OK)
 end
 message_helper.popMessages()
+
+-- The old view with all the cards is still at /gateway.lp?classic=1
+local classic = ngx.req.get_uri_args().classic == "1" or not session:hasAccess("/ajax/app.lua")
+local function modified(file)
+  return file .. "?" .. (require("lfs").attributes("/www/docroot" .. file, "modification") or "")
+end
   ngx.print('\
 \
 <!DOCTYPE HTML>\
@@ -211,7 +217,8 @@ message_helper.popMessages()
     <script src="/js/main-min.js?');  ngx.print(getFirmwareVersion()); ngx.print('"></script>\
     <script src="/js/asmcrypto-min.js"></script>\
     <script src="/js/chart-min.js"></script>\
-		<link href = "/css/DT_color_style.css?');  ngx.print(require("lfs").attributes("/www/docroot/css/DT_color_style.css", "modification") or "" ); ngx.print('" rel = "stylesheet">\
+		<link href = "');  ngx.print(modified("/css/DT_color_style.css")); ngx.print('" rel = "stylesheet">\
+    ');  if not classic then ngx.print('<link href="' .. modified("/css/app.css") .. '" rel="stylesheet">') end ngx.print('\
     <script src="/js/jquery-eval-patch.js"></script>\
     <!--[if lt IE 9]> <script src="/js/media-min.js"></script> <![endif]-->\
 \
@@ -256,7 +263,8 @@ message_helper.popMessages()
         -- Name and load rings; the script below refreshes them
         html[#html + 1] = [[<div class="topbar-name"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M15 13V9M11.5 6.5a5 5 0 0 1 7 0M9.2 4a8.4 8.4 0 0 1 11.6 0"/></svg>Technicolor FGA2235</div>]]
         if session:hasAccess("/modals/sysstatus-modal.lp") then
-          local cpu, ram, conns = require("custom_stats").load()
+          local cpu, ram, conns = 0, 0, 0
+          if classic then cpu, ram, conns = require("custom_stats").load() end
           html[#html + 1] = '<div class="topbar-rings" data-toggle="modal" data-remote="modals/sysstatus-modal.lp" data-id="sysstatus-modal">'
           for _, r in ipairs({ { "CPU", cpu }, { "RAM", ram }, { "Conntrack", conns } }) do
             html[#html + 1] = string.format('<div class="ring" data-value="%.0f"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle class="ring-value" cx="18" cy="18" r="15" pathLength="100" transform="rotate(-90 18 18)"/></svg><div><b></b><small>%s</small></div></div>', r[2], r[1])
@@ -273,8 +281,9 @@ $(function () {
     });
   }
   show(rings.map(function () { return +$(this).data("value"); }).get());
+  window.showRings = show;
   var timer = window.setInterval(function () {
-    if (document.hidden) { return; }
+    if (document.hidden || document.getElementById("app")) { return; }
     $.ajax({ url: "/modals/sysstatus-modal.lp?data=1&auto_update=true", dataType: "text", cache: false, global: false })
       .done(function (t) {
         if (/^\d+ \d+ \d+$/.test(t)) { show(t.split(" ").map(Number)); } else { window.clearInterval(timer); }
@@ -329,6 +338,7 @@ $(function () {
                 html[#html + 1] = changeMyPwd
                 html[#html + 1] = [[ </a></li><li class="divider"></li> ]]
             end
+            html[#html + 1] = classic and '<li><a tabindex="-1" href="/">New view</a></li>' or '<li><a tabindex="-1" href="/gateway.lp?classic=1">Classic view</a></li>'
             html[#html + 1] = [[ <li><a tabindex="-1" href="/" id="signout"> ]]
             html[#html + 1] = T"Sign out"
             html[#html + 1] = [[</a></li></ul></div>]]
@@ -344,12 +354,16 @@ $(function () {
         ngx.print(html)
           ngx.print('\
     </div>\
-    <div id="maincontent" class="row rmargin">\
+    <div id="maincontent" class="');  ngx.print(classic and "row rmargin" or ""); ngx.print('">\
       ');  
         local lp = require("web.lp")
         local cards = require("cards")
-        for _,v in pairs(cards.cards()) do
-          lp.include(v)
+        if classic then
+          for _,v in pairs(cards.cards()) do
+            lp.include(v)
+          end
+        else
+          ngx.print('<div id="app"></div>')
         end
         ngx.print('\
     </div>\
@@ -423,15 +437,11 @@ $(window).resize(function(){\
 		$(".rmargin").css({"margin-bottom":"0px"});\
 	};\
 });\
-$("body").on("click","#close-config",function(){\
-	tch.showProgress("Please wait");\
-	});\
-$("body").on("click","#cancel-config",function(){\
-	tch.showProgress("Please wait");\
-	});\
+');  if classic then ngx.print('$("body").on("click", "#close-config, #cancel-config", function () { tch.showProgress("Please wait"); });') end ngx.print('\
 </script>\
 <script src="/js/gateway.js"></script>\
 <script src="/js/led-state.js"></script>\
+');  if not classic then ngx.print('<script src="' .. modified("/js/app.js") .. '"></script>') end ngx.print('\
 </body>\
 </html>\
 '); 
