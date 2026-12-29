@@ -275,7 +275,7 @@
     var g = c.getContext("2d"), w = c.clientWidth, ht = c.clientHeight;
     g.scale(scale, scale);
     history.forEach(function (p) { max = Math.max(max, p[0], p[1]); });
-    max *= 1.1; g.font = "11px sans-serif";
+    max *= 1.1; g.font = "13px sans-serif";
     for (var i = 0; i <= 3; i++) {
       var y = 8 + i * (ht - 18) / 3;
       g.strokeStyle = "#2b3035"; g.lineWidth = 1; g.beginPath(); g.moveTo(32, y); g.lineTo(w, y); g.stroke();
