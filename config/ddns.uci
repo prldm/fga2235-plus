@@ -1,0 +1,23 @@
+# DuckDNS entries
+set ddns.duckdns_ipv4=service
+set ddns.duckdns_ipv4.enabled='0'
+set ddns.duckdns_ipv4.service_name='duckdns.org'
+set ddns.duckdns_ipv4.interface='wan'
+set ddns.duckdns_ipv4.ip_source='network'
+set ddns.duckdns_ipv4.ip_network='wan'
+set ddns.duckdns_ipv4.use_https='1'
+set ddns.duckdns_ipv4.cacert='/etc/ssl/certs'
+set ddns.duckdns_ipv4.force_interval='30'
+set ddns.duckdns_ipv4.force_unit='days'
+set ddns.duckdns_ipv6=service
+set ddns.duckdns_ipv6.enabled='0'
+set ddns.duckdns_ipv6.service_name='duckdns.org'
+set ddns.duckdns_ipv6.use_ipv6='1'
+set ddns.duckdns_ipv6.interface='wan6'
+set ddns.duckdns_ipv6.ip_source='network'
+set ddns.duckdns_ipv6.ip_network='wan6'
+set ddns.duckdns_ipv6.use_https='1'
+set ddns.duckdns_ipv6.cacert='/etc/ssl/certs'
+set ddns.duckdns_ipv6.force_interval='30'
+set ddns.duckdns_ipv6.force_unit='days'
+commit ddns
