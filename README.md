@@ -2,6 +2,7 @@
 
 Web UI enhancements and tuning for the Technicolor FGA2235 (GCNT-R) router. Unofficial, made for firmware 19.5.1031, needs root access.
 
+- **New interface**: left menu, one page per topic, settings edited in place instead of in dialogs, no page reloads; the stock view stays under Classic view
 - **System Status**: CPU, RAM, connection table, uptime, also as live rings in the header
 - **DNS Status**: live response times, DNS servers, Telekom DNS switch, rebind protection
 - **Optical Signal**: signal levels, module temperature, alarms
