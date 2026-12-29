@@ -368,7 +368,7 @@
         window.showRings([dc > 0 ? Math.round((dc - (n.idle - last.idle)) * 100 / dc) : 0, n.ram, n.conns]);
         drawChart();
       }
-      info.textContent = [n.board, "Firmware " + n.fw, "Up " + n.up].join(" \u00b7 ");
+      info.textContent = [n.board, n.fw, "Up " + n.up].join(" \u00b7 ");
       last = n;
     }).catch(function () {});
   }
