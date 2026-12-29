@@ -547,5 +547,6 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
   background-color: #047857 !important;
 }
 .nav > li > a:hover, .nav > li > a:focus { background-color: #1c2629 !important; color: #ffffff !important; }
+.nav-tabs > .active > a, .nav-tabs > .active > a:hover, .nav-tabs > .active > a:focus { background-color: #1c2629 !important; color: #ffffff !important; border-color: #2f4448 !important; }
 .popUpBGB2B { background-color: #000000 !important; }
 .modal-body .subinfos, .subinfos { color: #cbd5d8 !important; }
