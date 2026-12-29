@@ -86,9 +86,10 @@ end
 
 -- Ask a DNS server for example.com. Returns milliseconds, or nil when it does not answer.
 function M.dnstime(server)
+  local ip, port = server:match("^([^#]+)#?(%d*)$")
   local sock = ngx.socket.udp()
   sock:settimeout(400)
-  if not sock:setpeername(server, 53) then return nil end
+  if not sock:setpeername(ip, tonumber(port) or 53) then return nil end
   local id = string.char(math.random(0, 255), math.random(0, 255))
   ngx.update_time()
   local t = ngx.now()
@@ -112,6 +113,20 @@ function M.dnsservers()
     end
   end
   return general, domains
+end
+
+-- DNS over HTTPS: dnsmasq asks /usr/bin/xdoh. Returns the name of the provider and
+-- whether the queries are encrypted right now, or nil when it is not in use.
+M.doh = "127.0.0.1#5053"
+M.dohproviders = { { "cloudflare", "Cloudflare" }, { "google", "Google" }, { "adguard", "AdGuard (blocks ads)" } }
+function M.dohstate(general)
+  if not general[1] or general[1].value ~= M.doh then return nil end
+  local name, chosen = "", M.get("uci.xdoh.main.provider")
+  for _, p in ipairs(M.dohproviders) do
+    if p[1] == chosen then name = p[2]:match("^%w+") end
+  end
+  local now = M.readfile("/tmp/xdoh/state") or ""
+  return name, now:match("^https") ~= nil, now:match("^plain ([^\n]*)")
 end
 
 -- DNS servers the provider assigned to the internet connection

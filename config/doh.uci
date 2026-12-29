@@ -1,0 +1,5 @@
+# DNS over HTTPS (needs an empty /etc/config/xdoh first)
+set xdoh.main=doh
+set xdoh.main.enabled='0'
+set xdoh.main.provider='cloudflare'
+commit xdoh

@@ -1,0 +1,9 @@
+-- uci.xdoh.main: DNS over HTTPS
+local uci_1to1 = mapper("uci_1to1")
+uci_1to1.registerConfigMap("xdoh")
+uci_1to1.registerSimpleMap({
+  config = "xdoh",
+  section = "main",
+  type = "doh",
+  options = { "enabled", "provider", "plain1", "plain2" },
+})

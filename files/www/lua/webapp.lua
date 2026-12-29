@@ -12,7 +12,8 @@
 -- the browser can never write a setting that is not offered here.
 local proxy = require("datamodel")
 local json = require("dkjson")
-local st = require("custom_stats")
+-- loaded together with this file, so that a change of it needs no restart either
+local st = dofile("/www/lua/custom_stats.lua")
 local random_key = require("web.post_helper").getRandomKey
 local untaint, format = string.untaint, string.format
 local get, readfile = st.get, st.readfile
@@ -316,7 +317,9 @@ end
 local function wan_card()
   local w, w6 = "rpc.network.interface.@wan.", "rpc.network.interface.@wan6."
   local dns = {}
-  for _, s in ipairs(st.dnsservers()) do dns[#dns + 1] = s.value end
+  local general = st.dnsservers()
+  for _, s in ipairs(general) do dns[#dns + 1] = s.value end
+  local doh, encrypted = st.dohstate(general)
   return { title = "Internet", kv = {
     { "Status", state(get(w .. "up"), "Connected", "Down") },
     { "Protocol", get(w .. "proto"):upper() },
@@ -324,7 +327,7 @@ local function wan_card()
     { "Gateway", get(w .. "nexthop") },
     { "IPv6 address", get(w6 .. "ip6addr") },
     { "IPv6 prefix", get(w6 .. "ip6prefix") },
-    { "DNS", table.concat(dns, ", ") },
+    { "DNS", doh and { t = doh .. (encrypted and " over HTTPS" or ", not encrypted now"), s = encrypted and "on" or "warn" } or table.concat(dns, ", ") },
     { "Online", duration(get(w .. "uptime")) } } }
 end
 
@@ -355,6 +358,8 @@ local function notices()
   local rows = {}
   local function add(level, message, go) rows[#rows + 1] = { { t = message, s = level, go = go } } end
   if get("rpc.network.interface.@wan.up") ~= "1" then add("bad", "No internet connection", "wan") end
+  local doh, encrypted = st.dohstate(st.dnsservers())
+  if doh and not encrypted then add("warn", "DNS over HTTPS does not work, queries are not encrypted now", "wan") end
   if get(DNSMASQ .. "rebind_protection") ~= "1" then add("warn", "DNS rebind protection is off", "wan") end
   for _, f in ipairs(sorted(tree(FW .. "portforward."), "name")) do
     if f.enabled == "1" and f.src == "wan" then add("warn", format("Port %s is open from the internet (%s)", f.src_dport, f.name), "forwarding") end
@@ -748,16 +753,21 @@ local PAGES = {
     local general, provider = st.dnsservers(), st.providerdns()
     local mode = st.usesprovider(general) and "telekom" or "custom"
     local own = { "mode", "custom" }
+    local X = "uci.xdoh.main."
+    local installed, doh, encrypted, reason = get(X .. "provider") ~= "", st.dohstate(general)
+    -- the servers of before stay in the settings while HTTPS is on
+    local dns1, dns2 = general[1] and general[1].value or "", general[2] and general[2].value or ""
+    if doh then dns1, dns2 = get(X .. "plain1"), get(X .. "plain2") end
     local ms = {}
-    for i = 1, math.min(#general, 2) do
+    for i = 1, doh and 1 or math.min(#general, 2) do
       local t = st.dnstime(general[i].value)
       ms[i] = t and "Answers in " .. t .. " ms" or "No answer"
     end
     local known = { { "1.1.1.1", "Cloudflare" }, { "1.0.0.1", "Cloudflare 2" }, { "9.9.9.9", "Quad9" }, { "149.112.112.112", "Quad9 2" }, { "8.8.8.8", "Google" }, { "8.8.4.4", "Google 2" } }
     local dns = { title = "DNS", half = true, form = {
       F("mode", "Servers", "select", { virtual = true, value = mode, options = #provider >= 2 and { { "custom", "Custom" }, { "telekom", "Telekom" } } or { { "custom", "Custom" } } }),
-      F("dns1", "Primary", "text", { virtual = true, value = general[1] and general[1].value or "", check = ip4, need = true, when = own, options = known, hint = ms[1] }),
-      F("dns2", "Secondary", "text", { virtual = true, value = general[2] and general[2].value or "", check = ip4, need = true, when = own, options = known, hint = ms[2] }),
+      F("dns1", "Primary", "text", { virtual = true, value = dns1, check = ip4, need = true, when = installed and { "doh", "0" } or own, options = known, hint = not doh and ms[1] or nil }),
+      F("dns2", "Secondary", "text", { virtual = true, value = dns2, check = ip4, need = true, when = installed and { "doh", "0" } or own, options = known, hint = ms[2] }),
       F(DNSMASQ .. "rebind_protection", "Rebind protection", "switch", { hint = "Drops answers in which an outside name points to a home address" }) },
       save = function(v, set)
         if #general < 2 then
@@ -765,8 +775,20 @@ local PAGES = {
           return "Servers: the router has no own DNS entries yet, load config/dns.uci first"
         end
         if v.mode == "telekom" then v.dns1, v.dns2 = provider[1], provider[2] end
+        local https = installed and v.mode == "custom" and v.doh == "1"
+        if installed then set[X .. "enabled"] = https and "1" or "0" end
+        if https then
+          if not doh then set[X .. "plain1"], set[X .. "plain2"] = dns1, dns2 end
+          v.dns1, v.dns2 = st.doh, st.doh
+        end
         set[general[1].path], set[general[2].path] = v.dns1, v.dns2
       end }
+    if installed then
+      table.insert(dns.form, 2, F("doh", "DNS over HTTPS", "switch", { virtual = true, value = doh and "1" or "0", when = own,
+        hint = not doh and "Encrypts the queries, the internet provider can not read them" or encrypted and "Encrypted. " .. (ms[1] or "")
+          or "Not encrypted now" .. (reason and " (" .. reason .. ")" or "") .. ", it is tried again every few seconds" }))
+      table.insert(dns.form, 3, F(X .. "provider", "DoH provider", "select", { options = st.dohproviders, when = { "doh", "1" } }))
+    end
     local rows = {}
     for _, n in ipairs({ "wan", "wan6", "iptv", "voip", "mgmt" }) do
       local p = "rpc.network.interface.@" .. n .. "."

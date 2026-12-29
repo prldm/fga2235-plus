@@ -1,0 +1,254 @@
+#!/usr/bin/lua
+-- DNS over HTTPS forwarder. dnsmasq sends its queries to 127.0.0.1:5053, this program asks
+-- the chosen provider over HTTPS (RFC 8484). Uses only what the firmware has: libcurl,
+-- LuaSocket and uloop. Settings are in /etc/config/xdoh, started by /etc/init.d/xdoh.
+--
+-- While HTTPS does not work at all (no connection, bad certificate, wrong clock after a
+-- start) queries go out as plain DNS, so the internet stays usable. It is tried again every
+-- RETRY ms, and /tmp/xdoh/state tells which way is in use.
+local PORT, STATE = 5053, "/tmp/xdoh/state"
+local ROOTS = "/usr/share/xdoh/ca.pem"
+local RETRY, TIMEOUT, CONNECT, BUSY = 5000, 5000, 3000, 100
+local PROVIDERS = {
+  cloudflare = { "cloudflare-dns.com", "1.1.1.1", "1.0.0.1" },
+  google = { "dns.google", "8.8.8.8", "8.8.4.4" },
+  adguard = { "dns.adguard-dns.com", "94.140.14.14", "94.140.15.15" },
+}
+
+local curl, socket, uloop = require("lcurl"), require("socket"), require("uloop")
+local provider = PROVIDERS[arg[1] or "cloudflare"] or PROVIDERS.cloudflare
+local plain_server = (arg[2] or ""):match("^%d+%.%d+%.%d+%.%d+$") or provider[2]
+if arg[3] then PORT, STATE, ROOTS = tonumber(arg[3]), arg[4], arg[5] end
+
+uloop.init()
+
+-- ---- DNS messages
+local function u16(s, i) local a, b = s:byte(i, i + 1) return a and b and a * 256 + b end
+
+-- Position after the name that starts at i
+local function skip_name(s, i)
+  while true do
+    local n = s:byte(i)
+    if not n then return end
+    if n == 0 then return i + 1 end
+    if n >= 192 then return i + 2 end
+    i = i + 1 + n
+  end
+end
+
+-- End of the question, and the largest UDP answer the client takes (EDNS)
+local function inspect(q)
+  if #q < 17 or u16(q, 5) ~= 1 then return end
+  local i = skip_name(q, 13)
+  if not i or #q < i + 3 then return end
+  local question, size = i + 3, 512
+  i = i + 4
+  for _ = 1, u16(q, 7) + u16(q, 9) + u16(q, 11) do
+    local r = skip_name(q, i)
+    if not r or #q < r + 9 then break end
+    if u16(q, r) == 41 then size = math.max(512, u16(q, r + 2)) end
+    i = r + 10 + u16(q, r + 8)
+  end
+  return question, size
+end
+
+-- Answer without records: rcode 2 is "server failure", tc asks the client to come back over TCP
+local function empty(q, question, rcode, tc)
+  local rd = q:byte(3) % 2
+  return q:sub(1, 2) .. string.char(128 + (tc and 2 or 0) + rd, 128 + rcode, 0, 1, 0, 0, 0, 0, 0, 0) .. q:sub(13, question)
+end
+
+-- ---- which way
+local REASONS = { [curl.E_PEER_FAILED_VERIFICATION] = "certificate", [curl.E_COULDNT_CONNECT] = "connection", [curl.E_OPERATION_TIMEDOUT] = "timeout" }
+local works, slow, probe = true, 0, nil
+local written
+local function state(text)
+  if text == written then return end
+  written = text
+  local f = io.open(STATE, "w")
+  if f then f:write(text, "\n") f:close() end
+end
+
+local function good()
+  works, slow = true, 0
+  state("https")
+end
+
+local retry
+local function bad(reason)
+  works = false
+  state("plain " .. reason)
+  if not retry then
+    retry = uloop.timer(function() retry = nil probe() end, RETRY)
+  end
+end
+
+-- ---- plain DNS, only while HTTPS does not work
+local function ask_plain(q, done)
+  local s = socket.udp()
+  s:settimeout(0)
+  if not s:setpeername(plain_server, 53) or not s:send(q) then s:close() return done() end
+  local watch, timer
+  local function finish(a)
+    watch:delete()
+    timer:cancel()
+    s:close()
+    done(a)
+  end
+  watch = uloop.fd_add(s, function()
+    local a = s:receive()
+    if not a then finish() elseif a:sub(1, 2) == q:sub(1, 2) then finish(a) end
+  end, uloop.ULOOP_READ)
+  timer = uloop.timer(function() finish() end, 3000)
+end
+
+-- ---- HTTPS: libcurl does the work, uloop tells it when a socket or a timer is ready
+local multi = curl.multi()
+local watched, running, parts, free, active = {}, {}, {}, {}, 0
+local tick
+
+local function finished()
+  while true do
+    local easy, ok, err = multi:info_read(true)
+    if not easy or easy == 0 then return end
+    local r = running[easy]
+    running[easy] = nil
+    active = active - 1
+    local code = ok and easy:getinfo_response_code()
+    free[#free + 1] = easy
+    r(code == 200 and table.concat(parts[easy]) or nil, ok and "HTTP " .. tostring(code) or err)
+  end
+end
+
+local function step(fd, what)
+  multi:socket_action(fd, what)
+  finished()
+end
+
+multi:setopt_max_host_connections(4)
+multi:setopt_timerfunction(function(ms)
+  if tick then tick:cancel() tick = nil end
+  if ms >= 0 then
+    tick = uloop.timer(function() tick = nil step(curl.SOCKET_TIMEOUT, 0) end, math.max(ms, 1))
+  end
+end)
+multi:setopt_socketfunction(function(_, fd, what)
+  if watched[fd] then watched[fd]:delete() watched[fd] = nil end
+  if what == curl.POLL_REMOVE or what == curl.POLL_NONE then return end
+  local flags = (what ~= curl.POLL_OUT and uloop.ULOOP_READ or 0) + (what ~= curl.POLL_IN and uloop.ULOOP_WRITE or 0)
+  watched[fd] = uloop.fd_add(fd, function(_, events)
+    step(fd, (events % 2 == 1 and curl.CSELECT_IN or 0) + (math.floor(events / 2) % 2 == 1 and curl.CSELECT_OUT or 0))
+  end, flags)
+end)
+
+local function new_easy()
+  local easy = curl.easy()
+  easy:setopt_url("https://" .. provider[1] .. "/dns-query")
+  -- the address is given, so this needs no DNS itself
+  easy:setopt_resolve({ provider[1] .. ":443:" .. provider[2] .. "," .. provider[3] })
+  easy:setopt_cainfo(ROOTS)
+  easy:setopt_httpheader({ "Content-Type: application/dns-message", "Accept: application/dns-message", "User-Agent:", "Expect:" })
+  easy:setopt_connecttimeout_ms(CONNECT)
+  easy:setopt_timeout_ms(TIMEOUT)
+  easy:setopt_nosignal(true)
+  easy:setopt_tcp_keepalive(true)
+  easy:setopt_writefunction(function(data) table.insert(parts[easy], data) return true end)
+  return easy
+end
+
+local function ask_https(q, done)
+  local easy = table.remove(free) or new_easy()
+  parts[easy] = {}
+  running[easy] = function(a, err)
+    parts[easy] = nil
+    -- a name can be slow on a good connection, but no TLS at all is a failure
+    local connected = easy:getinfo_pretransfer_time() > 0
+    if a and #a >= 12 then good() return done(q:sub(1, 2) .. a:sub(3)) end
+    local code = type(err) == "userdata" and err:no()
+    if code and (code ~= curl.E_OPERATION_TIMEDOUT or not connected) then
+      bad(REASONS[code] or err:name())
+    else
+      -- one slow name is not a broken connection, three in a row are
+      slow = slow + 1
+      if slow >= 3 then bad(code and "timeout" or err) end
+    end
+    done()
+  end
+  active = active + 1
+  -- the number of the query stays here, as the standard recommends
+  easy:setopt_postfields("\0\0" .. q:sub(3))
+  multi:add_handle(easy)
+end
+
+function probe()
+  ask_https("\0\0\1\0\0\1\0\0\0\0\0\0\7example\3com\0\0\1\0\1", function(a) if not a then bad((written or ""):match("^plain (.*)") or "timeout") end end)
+end
+
+local function ask(q, done)
+  local question, size = inspect(q)
+  if not question then return end
+  local function reply(a) done(a or empty(q, question, 2), size, question) end
+  if not works then return ask_plain(q, reply) end
+  if active >= BUSY then return reply() end
+  ask_https(q, function(a)
+    if a or works then reply(a) else ask_plain(q, reply) end
+  end)
+end
+
+-- ---- queries of dnsmasq
+local udp = assert(socket.udp())
+udp:settimeout(0)
+assert(udp:setsockname("127.0.0.1", PORT))
+-- the objects of uloop have to be kept: one that is collected stops watching
+local udp_watch = uloop.fd_add(udp, function()
+  while true do
+    local q, ip, port = udp:receivefrom()
+    if not q then return end
+    ask(q, function(a, size, question)
+      if #a > size then a = empty(q, question, 0, true) end
+      udp:sendto(a, ip, port)
+    end)
+  end
+end, uloop.ULOOP_READ)
+
+-- TCP is for long answers
+local tcp = assert(socket.tcp())
+tcp:setoption("reuseaddr", true)
+assert(tcp:bind("127.0.0.1", PORT))
+assert(tcp:listen(16))
+tcp:settimeout(0)
+local tcp_watch = uloop.fd_add(tcp, function()
+  local c = tcp:accept()
+  if not c then return end
+  c:settimeout(0)
+  local buffer, watch, timer, closed = "", nil, nil, false
+  local function close()
+    if closed then return end
+    closed = true
+    watch:delete()
+    timer:cancel()
+    c:close()
+  end
+  watch = uloop.fd_add(c, function()
+    local data, err, part = c:receive(4096)
+    buffer = buffer .. (data or part or "")
+    while #buffer >= 2 and #buffer >= 2 + u16(buffer, 1) do
+      local n = u16(buffer, 1)
+      local q = buffer:sub(3, 2 + n)
+      buffer = buffer:sub(3 + n)
+      ask(q, function(a)
+        if closed then return end
+        c:settimeout(1)
+        c:send(string.char(math.floor(#a / 256), #a % 256) .. a)
+        c:settimeout(0)
+      end)
+    end
+    if err == "closed" then close() end
+  end, uloop.ULOOP_READ)
+  timer = uloop.timer(close, 15000)
+end, uloop.ULOOP_READ)
+
+probe()
+uloop.run()
+udp_watch:delete()
+tcp_watch:delete()
