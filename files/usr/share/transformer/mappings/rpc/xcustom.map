@@ -1,0 +1,120 @@
+-- Custom data for the web UI cards (added 2026-12-29)
+-- rpc.xcustom.conns        read-only per-device connection summary
+-- rpc.xcustom.svc_*        on/off for a fixed list of optional services
+-- rpc.xcustom.running      read-only state of essential services
+local popen, open, execute = io.popen, io.open, os.execute
+
+local optional = {
+  svc_lte_doctor = { init = "lte-doctor-logger", proc = "lte-doctor-logg" },
+  svc_datausage  = { init = "datausaged", proc = "datausaged" },
+  svc_datanotify = { init = "datausage_notifier", proc = "datausage_notif" },
+  svc_l2tp       = { init = "xl2tpd", proc = "xl2tpd" },
+}
+local essential = { "dnsmasq", "hostapd", "pppd", "cwmpd", "miniupnpd", "dropbear", "odhcpd", "igmpproxy" }
+
+local function proclist()
+  local f = popen("cat /proc/[0-9]*/comm 2>/dev/null")
+  local s = f and f:read("*a") or ""
+  if f then f:close() end
+  return "\n" .. s
+end
+
+local function conns()
+  local mac_of, name_of, dev = {}, {}, {}
+  local f = popen("ip neigh show 2>/dev/null")
+  if f then
+    for l in f:lines() do
+      local ip, intf, mac = l:match("^(%S+) dev (%S+) lladdr (%S+)")
+      if ip and intf:match("^br%-") then mac_of[ip] = mac:lower() end
+    end
+    f:close()
+  end
+  f = open("/tmp/dhcp.leases", "r")
+  if f then
+    for l in f:lines() do
+      local mac, ip, name = l:match("^%d+ (%S+) (%S+) (%S+)")
+      if mac then
+        mac = mac:lower()
+        mac_of[ip] = mac_of[ip] or mac
+        name_of[mac] = { ip = ip, name = name }
+      end
+    end
+    f:close()
+  end
+  f = open("/proc/net/nf_conntrack", "r")
+  if f then
+    for l in f:lines() do
+      local proto = l:match("^%S+%s+%d+%s+(%S+)")
+      local s1, b1, s2, b2 = l:match("src=(%S+).-bytes=(%d+).-src=(%S+).-bytes=(%d+)")
+      if s1 then
+        local ip, up, down
+        if mac_of[s1] then ip, up, down = s1, b1, b2
+        elseif mac_of[s2] then ip, up, down = s2, b2, b1 end
+        if ip then
+          local mac = mac_of[ip]
+          local d = dev[mac]
+          if not d then
+            local n = name_of[mac] or {}
+            d = { ip = n.ip or ip, name = n.name or "*", tcp = 0, udp = 0, other = 0, up = 0, down = 0 }
+            dev[mac] = d
+          end
+          local k = (proto == "tcp" or proto == "udp") and proto or "other"
+          d[k] = d[k] + 1
+          d.up = d.up + tonumber(up)
+          d.down = d.down + tonumber(down)
+        end
+      end
+    end
+    f:close()
+  end
+  local out = {}
+  for mac, d in pairs(dev) do
+    out[#out + 1] = string.format("%s %s %s %d %d %d %.0f %.0f", mac, d.ip,
+      (d.name:gsub("[^%w%._%-%*]", "_")), d.tcp, d.udp, d.other, d.down, d.up)
+  end
+  return table.concat(out, "\n")
+end
+
+local params = {
+  conns = { access = "readOnly", type = "string" },
+  running = { access = "readOnly", type = "string" },
+}
+local get, set = { conns = conns }, {}
+
+get.running = function()
+  local p, out = proclist(), {}
+  for _, n in ipairs(essential) do
+    out[#out + 1] = n .. "=" .. (p:find("\n" .. n, 1, true) and "1" or "0")
+  end
+  return table.concat(out, " ")
+end
+
+for name, svc in pairs(optional) do
+  params[name] = { access = "readWrite", type = "boolean" }
+  get[name] = function()
+    return proclist():find("\n" .. svc.proc .. "\n", 1, true) and "1" or "0"
+  end
+  set[name] = function(mapping, param, value)
+    local s = "/etc/init.d/" .. svc.init
+    if value == "1" then
+      execute(s .. " enable >/dev/null 2>&1; " .. s .. " start >/dev/null 2>&1")
+    elseif value == "0" then
+      execute(s .. " stop >/dev/null 2>&1; " .. s .. " disable >/dev/null 2>&1")
+    else
+      return nil, "invalid value"
+    end
+    return true
+  end
+end
+
+register({
+  objectType = {
+    name = "rpc.xcustom.",
+    access = "readOnly",
+    minEntries = 1,
+    maxEntries = 1,
+    parameters = params,
+  },
+  get = get,
+  set = set,
+})
