@@ -392,6 +392,9 @@
   var rings = document.querySelector(".topbar-rings");
   if (rings) { rings.removeAttribute("data-toggle"); rings.removeAttribute("data-remote"); rings.onclick = function () { show("status"); }; }
 
+  // the user name opens the menu too, not only the arrow next to it
+  $("#logged .btn").first().on("click", function (e) { e.stopPropagation(); $("#logged .dropdown-toggle").dropdown("toggle"); });
+
   var saved = sessionStorage.getItem("page");
   show(MENU.some(function (m) { return m[1] === saved || (m[3] || []).some(function (s) { return s[1] === saved; }); }) ? saved : "dashboard");
   live(); setTimeout(live, 1000);

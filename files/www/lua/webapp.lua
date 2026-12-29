@@ -993,8 +993,13 @@ local PAGES = {
   admin = function()
     local c = "uci.cwmpd.cwmpd_config."
     local on = { c .. "state", "1" }
+    local leds = {}
+    for _, led in ipairs({ "0].green", "0].red", "1].green", "1].red", "2].green", "3].green", "4].green", "5].green", "7].green", "7].red", "8].green" }) do
+      leds[#leds + 1] = "uci.ledfw.brightness.@brightness[" .. led
+    end
     return { { title = "Sign-in password", half = true, login = ngx.ctx.session:getusername() },
       { title = "SSH", half = true, form = { F("uci.dropbear.dropbear.@lan.enable", "SSH from the LAN", "switch", { hint = "Turning it off closes root access too" }) } },
+      { title = "LEDs", auto = true, form = { F("uci.env.custovar.ledstate", "Status LEDs", "switch", { also = leds, hint = "Turning them on again may need a restart" }) } },
       { title = "TR-069 (CWMP) remote management", form = {
         F(c .. "state", "Enabled", "switch"), F(c .. "acs_url", "ACS URL", "text", { need = true, when = on }), F(c .. "acs_user", "ACS user name", "text", { when = on }),
         F(c .. "acs_pass", "ACS password", "password", { when = on }), F(c .. "periodicinform_interval", "Inform interval (s)", "text", { need = true, check = num(30, 2147483), when = on }),
