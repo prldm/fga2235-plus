@@ -1069,7 +1069,7 @@ local PAGES = {
   end,
 }
 
-local FIRMWARE = get("uci.version.version.@version[0].version"):match("^[^-]+-[^-]+") or ""
+local BOARD, FIRMWARE = get("uci.env.var.hardware_version"), get("uci.version.version.@version[0].version"):match("^[^-]+-[^-]+") or ""
 
 -- Raw counters; the browser works out CPU use and speeds
 local function live()
@@ -1082,7 +1082,7 @@ local function live()
   local mem = readfile("/proc/meminfo") or ""
   local rx, tx = st.wan()
   ngx.update_time()
-  send({ fw = FIRMWARE, up = duration((readfile("/proc/uptime") or ""):match("^%d+")), t = ngx.now(), total = total, idle = idle, rx = rx, tx = tx,
+  send({ board = BOARD, fw = FIRMWARE, up = duration((readfile("/proc/uptime") or ""):match("^%d+")), t = ngx.now(), total = total, idle = idle, rx = rx, tx = tx,
     ram = 100 - math.floor((tonumber(mem:match("MemAvailable:%s*(%d+)")) or 0) * 100 / (tonumber(mem:match("MemTotal:%s*(%d+)")) or 1)),
     conns = math.floor((tonumber(readfile("/proc/sys/net/netfilter/nf_conntrack_count") or "") or 0) * 100 / (tonumber(readfile("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 1)) })
 end

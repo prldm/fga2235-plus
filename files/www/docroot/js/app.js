@@ -368,7 +368,7 @@
         window.showRings([dc > 0 ? Math.round((dc - (n.idle - last.idle)) * 100 / dc) : 0, n.ram, n.conns]);
         drawChart();
       }
-      info.textContent = "Firmware " + n.fw + "  \u00b7  Up " + n.up;
+      info.textContent = [n.board, "Firmware " + n.fw, "Up " + n.up].join(" \u00b7 ");
       last = n;
     }).catch(function () {});
   }
@@ -386,7 +386,7 @@
   menu = h("nav", { "class": "x-menu" }); view = h("main", { "class": "x-view" }); toast = h("div", { "class": "x-toast", role: "status" });
   root.append(menu, view); document.body.append(toast);
   var info = h("span", {});
-  document.body.append(h("footer", { "class": "x-footer" }, h("a", { href: "https://github.com/prldm/fga2235-plus", target: "_blank", rel: "noreferrer" }, "fga2235-plus"), info));
+  document.body.append(h("footer", { "class": "x-footer" }, info));
 
   // the rings in the header lead to the status page
   var rings = document.querySelector(".topbar-rings");
