@@ -9,7 +9,7 @@ Web UI enhancements and tuning for the Technicolor FGA2235 (GCNT-R) router. Unof
 - **Services**: switches for optional services, status of the essential ones
 - **Telekom Hotspot**: on/off switch for the hidden public hotspot
 - **DuckDNS**: easy setup for IPv4 and IPv6, reports a refused token
-- **Dark theme**
+- **Dark theme**: graphite with steel blue
 - **Wi-Fi password fix**: the stock Wireless dialog could save the encrypted password as the real one
 - **Larger connection table** and shorter UDP timeouts
 - **Engineer pages** opened to the admin user
