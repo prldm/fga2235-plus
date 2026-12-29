@@ -1,0 +1,187 @@
+#!/usr/bin/lua
+-- One week of history for the web UI: internet speed and optical signal once a minute,
+-- and every internet outage. New lines wait in memory (/tmp) and go to the flash in one
+-- write every SAVE seconds; outages are saved at once.
+--
+-- <day>.log   "time down up rx temp": kbit/s averages of that minute, dBm, Celsius
+-- events.log  "time down|up|start rx"
+--
+-- xhistory        collects, started by /etc/init.d/xhistory
+-- xhistory save   writes what is still in memory, called when the router shuts down
+local RAM, FLASH = os.getenv("XHISTORY_RAM") or "/tmp/xhistory", os.getenv("XHISTORY_FLASH") or "/etc/xhistory"
+local SAVE, DAYS, POLL = 600, 7, 5
+-- The clock is wrong after a start until the internet is up. Nothing is dated before this uptime.
+local SETTLED = 600
+-- Outages per hour that are saved at once; more than that wait for the next save.
+local MAXSAVES = 10
+
+local WAITING, WAITING_EVENTS = RAM .. "/waiting", RAM .. "/waiting-events"
+
+local function read(path)
+  local f = io.open(path, "r")
+  if not f then return end
+  local d = f:read("*a")
+  f:close()
+  return d
+end
+
+local function append(path, data)
+  local f = io.open(path, "a")
+  if not f then return end
+  local ok = f:write(data)
+  return f:close() and ok
+end
+
+-- Moves the lines waiting in memory to the flash
+local function save()
+  for from, target in pairs({ [WAITING] = function(t) return FLASH .. "/" .. math.floor(t / 86400) .. ".log" end,
+    [WAITING_EVENTS] = function() return FLASH .. "/events.log" end }) do
+    local moved = from .. ".saving"
+    -- a left-over from an interrupted save goes first
+    if not read(moved) then os.rename(from, moved) end
+    local days, order = {}, {}
+    for line, t in (read(moved) or ""):gmatch("((%d+) [^\n]*\n)") do
+      local path = target(tonumber(t))
+      if not days[path] then days[path] = {} order[#order + 1] = path end
+      table.insert(days[path], line)
+    end
+    local ok = true
+    for _, path in ipairs(order) do ok = append(path, table.concat(days[path])) and ok end
+    if ok then os.remove(moved) end
+  end
+end
+
+-- Deletes what is older than DAYS
+local function prune(now)
+  local lfs = require("lfs")
+  for name in lfs.dir(FLASH) do
+    local day = tonumber(name:match("^(%d+)%.log$"))
+    if day and day < math.floor(now / 86400) - DAYS then os.remove(FLASH .. "/" .. name) end
+  end
+  local events, keep, old = read(FLASH .. "/events.log") or "", {}, false
+  for line, t in events:gmatch("((%d+) [^\n]*\n)") do
+    if tonumber(t) < now - DAYS * 86400 then old = true else keep[#keep + 1] = line end
+  end
+  if old then
+    local f = io.open(FLASH .. "/events.new", "w")
+    if f and f:write(table.concat(keep)) and f:close() then os.rename(FLASH .. "/events.new", FLASH .. "/events.log") end
+  end
+end
+
+os.execute("mkdir -p " .. RAM .. " " .. FLASH)
+if arg[1] == "save" then save() return end
+
+local uloop, conn = require("uloop"), nil
+uloop.init()
+
+local function call(object, method, args)
+  conn = conn or require("ubus").connect()
+  local r = conn and conn:call(object, method, args or {})
+  if not r and conn then conn:close() conn = nil end
+  return r
+end
+
+local function uptime() return tonumber((read("/proc/uptime") or "0"):match("^[%d.]+")) end
+
+local function counters()
+  local l = (read("/proc/net/dev") or ""):match("pppoe%-wan:%s*([^\n]+)")
+  if not l then return end
+  local c = {}
+  for n in l:gmatch("%d+") do c[#c + 1] = tonumber(n) end
+  return c[1], c[9]
+end
+
+local function optical()
+  local r, v = call("gpon.trsv", "get_info", { info = "status" }), {}
+  for k, x in pairs(r and r.status or {}) do v[k:match("^%S+")] = tonumber(x) end
+  return v.DS_Rx_RSSI and string.format("%.2f", v.DS_Rx_RSSI) or "-", v.Temperature and string.format("%.1f", v.Temperature) or "-"
+end
+
+-- Lines are kept with the uptime until the clock can be trusted
+local held = { [WAITING] = {}, [WAITING_EVENTS] = {} }
+local function release()
+  local up = uptime()
+  if up < SETTLED then return end
+  local boot = os.time() - up
+  for path, lines in pairs(held) do
+    if #lines > 0 then
+      local out = {}
+      for i, l in ipairs(lines) do out[i] = string.format("%.0f %s\n", boot + l[1], l[2]) end
+      if append(path, table.concat(out)) then held[path] = {} end
+    end
+  end
+  return true
+end
+
+local saves = {}
+local function event(at, what)
+  local rx = optical()
+  table.insert(held[WAITING_EVENTS], { at, what .. " " .. rx })
+  local now = uptime()
+  while saves[1] and now - saves[1] > 3600 do table.remove(saves, 1) end
+  if release() and #saves < MAXSAVES then
+    saves[#saves + 1] = now
+    save()
+  end
+end
+
+-- State before this start, so that a restart of this program is not an outage
+local online = true
+for what in ((read(FLASH .. "/events.log") or "") .. (read(WAITING_EVENTS) or "")):gmatch("%d+ (%a+)") do online = what == "up" end
+if uptime() < 300 then
+  event(0, "start")
+  online = false
+end
+
+local seen, since = uptime(), nil
+local function watch()
+  local wan = call("network.interface.wan", "status")
+  if not wan then return end
+  local now = uptime()
+  local started = wan.up and now - (wan.uptime or 0)
+  if online and not wan.up then
+    event(now, "down")
+  elseif online and since and started > since + 5 then
+    -- it reconnected between two looks
+    event(math.min(seen, started), "down")
+    event(started, "up")
+  elseif not online and wan.up then
+    event(started, "up")
+  end
+  online, since = wan.up, started or nil
+  seen = now
+end
+
+local last_t, last_rx, last_tx = uptime(), counters()
+local function sample()
+  local now, rx, tx = uptime(), counters()
+  local down, up = 0, 0
+  if rx and now > last_t then
+    -- the counters start again from zero after a reconnect
+    down = (last_rx and rx >= last_rx and rx - last_rx or rx) * 8 / 1000 / (now - last_t)
+    up = (last_tx and tx >= last_tx and tx - last_tx or tx) * 8 / 1000 / (now - last_t)
+  end
+  last_t, last_rx, last_tx = now, rx, tx
+  local signal, temp = optical()
+  table.insert(held[WAITING], { now, string.format("%.0f %.0f %s %s", down, up, signal, temp) })
+  release()
+end
+
+local saved, pruned = uptime(), -86400
+local next_sample = uptime() + 60
+local timer
+timer = uloop.timer(function()
+  timer:set(POLL * 1000)
+  watch()
+  local now = uptime()
+  if now >= next_sample then
+    next_sample = math.max(next_sample + 60, now + 30)
+    sample()
+  end
+  if now >= SETTLED then
+    if now - saved >= SAVE then saved = now save() end
+    if now - pruned >= 86400 then pruned = now prune(os.time()) end
+  end
+end)
+timer:set(1000)
+uloop.run()
