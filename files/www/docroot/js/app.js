@@ -77,6 +77,7 @@
   // ---- drawing
   function cell(v) {
     if (v === null || typeof v !== "object") { return String(v === undefined || v === null || v === "" ? "-" : v); }
+    if (v.at) { return when(v.at); }
     var e = h(v.go ? "a" : "span", { "class": v.go ? "x-link" : "" }, h("i", { "class": "x-dot " + v.s }), v.t);
     if (v.go) { e.onclick = function () { show(v.go); }; }
     return e;
@@ -258,11 +259,11 @@
     });
   }
 
-  function table(cols, rows) {
+  function table(cols, rows, empty) {
     return h("div", { "class": "x-scroll" }, h("table", {},
       cols.length ? h("tr", {}, cols.map(function (c) { return h("th", {}, c); })) : null,
       rows.length ? rows.map(function (r) { return h("tr", {}, r.map(function (v) { return h("td", {}, cell(v)); })); })
-        : h("tr", {}, h("td", { colspan: cols.length || 1, "class": "x-empty" }, "Nothing here yet"))));
+        : h("tr", {}, h("td", { colspan: cols.length || 1, "class": "x-empty" }, empty || "Nothing here yet"))));
   }
 
   function speed(b) { return (Math.max(b, 0) * 8 / 1e6).toFixed(1) + " Mbit/s"; }
@@ -281,45 +282,132 @@
     return table(["Device", "IP address", "TCP", "UDP", "Down", "Up", "Down total", "Up total"], rows.map(function (r) { return r.cells; }));
   }
 
-  function drawChart() {
-    var c = document.getElementById("x-chart"), max = 1, scale = window.devicePixelRatio || 1;
-    if (!c) { return; }
-    c.width = c.clientWidth * scale; c.height = c.clientHeight * scale;
-    var g = c.getContext("2d"), w = c.clientWidth, ht = c.clientHeight;
-    g.scale(scale, scale);
-    history.forEach(function (p) { max = Math.max(max, p[0], p[1]); });
-    max *= 1.1; g.font = "13px sans-serif";
-    for (var i = 0; i <= 3; i++) {
-      var y = 8 + i * (ht - 18) / 3;
-      g.strokeStyle = "#2b3035"; g.lineWidth = 1; g.beginPath(); g.moveTo(32, y); g.lineTo(w, y); g.stroke();
-      g.fillStyle = "#9aa3ab"; g.fillText((max * (3 - i) / 3).toFixed(max < 10 ? 1 : 0), 0, y + 4);
+  // ---- charts. Points come from the live counters (five minutes) or from the history of the router
+  var CHARTS = {
+    speed: { label: "Internet speed", keys: ["down", "up"], unit: "Mbit/s", span: 1, zero: true, digits: 1 },
+    rx: { label: "RX power", keys: ["rx"], unit: "dBm", span: 2, digits: 2 },
+    temp: { label: "Module temperature", keys: ["temp"], unit: "\u00b0C", span: 10, digits: 1 }
+  };
+  var COLORS = ["#5b8fc7", "#2fae66"], RANGES = [["5 min", 0], ["24 hours", 1], ["7 days", 7]];
+  var range = { traffic: 0, optical: 1 }, past = {};
+
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function when(t, short) {
+    var d = new Date(t * 1000), time = two(d.getHours()) + ":" + two(d.getMinutes());
+    return short === "time" ? time : (short ? "" : d.getFullYear() + "-") + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + time;
+  }
+
+  function loadPast() {
+    var days = range[page], p = past[days];
+    if (!days || (p && (p.busy || Date.now() - p.at < days * 60000))) { return; }
+    p = past[days] = p || {}; p.busy = true;
+    fetch("/ajax/app.lua?page=history&days=" + days + "&auto_update=true").then(answer).then(function (data) { p.data = data; p.bad = false; })
+      .catch(function () { p.bad = true; }).then(function () { p.busy = false; p.at = Date.now(); drawCharts(); });
+  }
+
+  // Buttons for the time shown; all charts of a page share it
+  function rangeButtons(card) {
+    var id = page, box = h("span", { "class": "x-range" }, RANGES.filter(function (r) { return r[1] || card.live; }).map(function (r) {
+      return button(r[0], function () { range[id] = r[1]; mark(); loadPast(); drawCharts(); }, "x-pick");
+    }));
+    function mark() { [].forEach.call(box.children, function (b) { b.setAttribute("aria-pressed", RANGES.some(function (r) { return r[0] === b.textContent && r[1] === range[id]; })); }); }
+    mark();
+    return box;
+  }
+
+  function chart(kind, live) {
+    var k = CHARTS[kind], canvas = h("canvas", { role: "img", "aria-label": k.label });
+    var legend = h("p", { "class": "x-legend" }, k.keys.length > 1 ? k.keys.map(function (n, i) { return h("span", {}, h("i", { "class": "x-key", style: "background:" + COLORS[i] }), n); }) : h("span", {}, k.label));
+    var box = h("div", { "class": "x-plot" + (k.keys.length > 1 ? "" : " low") }, canvas, legend);
+    box.offline = h("span", { hidden: "" }, h("i", { "class": "x-key off" }), "offline"); box.text = h("b", {});
+    legend.append(box.offline, box.text);
+    box.kind = k; box.live = live;
+    canvas.onpointermove = canvas.onpointerdown = function (e) { box.at = e.offsetX; drawPlot(box); };
+    canvas.onpointerleave = function () { box.at = null; drawPlot(box); };
+    return box;
+  }
+
+  function drawPlot(box) {
+    var k = box.kind, c = box.querySelector("canvas"), scale = window.devicePixelRatio || 1, w = c.clientWidth, ht = c.clientHeight;
+    var days = box.live ? 0 : range[page], p = days ? (past[days] || {}).data : null;
+    c.width = w * scale; c.height = ht * scale;
+    var g = c.getContext("2d"), L = 44, R = w - 4, T = 8, B = ht - (days ? 24 : 10), i, x, y;
+    g.scale(scale, scale); g.font = "13px sans-serif";
+    if (days && !p) { box.text.textContent = (past[days] || {}).bad ? "The history could not be loaded" : "Loading..."; return; }
+    var series = days ? k.keys.map(function (n) { return p[n]; }) : [0, 1].map(function (s) { return history.map(function (v) { return v[s]; }); });
+    var count = days ? series[0].length : 60, all = [].concat.apply([], series).filter(function (v) { return v !== false; });
+    function px(n) { return L + n * (R - L) / (count - 1); }
+    // scale: speed starts at zero, the others show at least "span" so that noise does not look like a change
+    var min = k.zero ? 0 : Math.min.apply(null, all), max = Math.max.apply(null, all.concat(k.zero ? k.span : []));
+    if (k.zero) { max *= 1.1; } else if (all.length) { var mid = (min + max) / 2, half = Math.max((max - min) * 0.6, k.span / 2); min = mid - half; max = mid + half; } else { min = 0; max = k.span; }
+    function py(v) { return B - (v - min) / (max - min) * (B - T); }
+    // outages under everything
+    var offline = days ? p.out : [];
+    box.offline.hidden = !offline.length;
+    g.fillStyle = "rgba(239,68,68,.3)";
+    offline.forEach(function (o) {
+      var a = Math.max(L, px((o[0] - p.from) / p.step)), b = Math.min(R, px((o[1] - p.from) / p.step));
+      g.fillRect(Math.min(a, R - 2), T, Math.max(b - a, 2), B - T);
+    });
+    g.strokeStyle = "#2b3035"; g.fillStyle = "#9aa3ab"; g.lineWidth = 1;
+    for (i = 0; i <= 3; i++) {
+      y = T + i * (B - T) / 3;
+      g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke();
+      g.fillText((max - i * (max - min) / 3).toFixed(max - min < 10 ? 1 : 0), 0, y + 4);
     }
-    ["#7fa6d0", "#4ade80"].forEach(function (color, s) {
-      g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
-      history.forEach(function (p, n) {
-        var x = 32 + n * (w - 34) / 59, y = ht - 10 - p[s] / max * (ht - 18);
-        if (n) { g.lineTo(x, y); } else { g.moveTo(x, y); }
+    if (days) {
+      g.textAlign = "center";
+      var every = w < 500 ? 6 : 3;
+      for (i = Math.ceil(p.from / 3600) * 3600; i < p.from + count * p.step; i += 3600) {
+        var d = new Date(i * 1000), hour = d.getHours();
+        if (days === 7 ? hour : hour % every) { continue; }
+        x = px((i - p.from) / p.step);
+        g.beginPath(); g.moveTo(x, B); g.lineTo(x, B + 4); g.stroke();
+        if (x > L + 14 && x < R - 18) { g.fillText(days === 7 ? d.toLocaleDateString("en", { weekday: "short" }) + (w < 500 ? "" : " " + d.getDate()) : two(hour) + ":00", x, B + 18); }
+      }
+      g.textAlign = "left";
+    }
+    g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
+    series.forEach(function (list, s) {
+      var gap = true;
+      g.strokeStyle = COLORS[s]; g.beginPath();
+      list.forEach(function (v, n) {
+        if (v === false) { gap = true; return; }
+        if (gap) { g.moveTo(px(n) - 0.1, py(v)); }
+        g.lineTo(px(n), py(v)); gap = false;
       });
       g.stroke();
     });
-    var now = history[history.length - 1] || [0, 0];
-    document.getElementById("x-now").textContent = "Down " + now[0].toFixed(1) + ", up " + now[1].toFixed(1) + " Mbit/s";
+    // pointer: a line at the nearest point and its values in the legend
+    var n = box.at === null || box.at === undefined ? -1 : Math.max(0, Math.min(count - 1, Math.round((box.at - L) / (R - L) * (count - 1))));
+    if (n >= 0 && (days || n < history.length)) {
+      g.lineWidth = 1; g.strokeStyle = "#9aa3ab"; g.beginPath(); g.moveTo(px(n), T); g.lineTo(px(n), B); g.stroke();
+      box.text.textContent = (days ? when(p.from + n * p.step, days === 7 || "time") : (history.length - 1 - n) * 5 + " s ago") + "  " + values(k, series.map(function (l) { return l[n]; }));
+    } else if (!all.length) { box.text.textContent = days ? "No data for this time yet" : "";
+    } else if (!days) { box.text.textContent = values(k, series.map(function (l) { return l[l.length - 1]; }));
+    } else if (k.zero) { box.text.textContent = "Total down " + size(p.total[0]) + ", up " + size(p.total[1]) + ". Peak down " + p.peak[0].toFixed(0) + ", up " + p.peak[1].toFixed(0) + " Mbit/s";
+    } else { box.text.textContent = "Lowest " + Math.min.apply(null, all).toFixed(k.digits) + ", highest " + Math.max.apply(null, all).toFixed(k.digits) + " " + k.unit; }
   }
+
+  function values(k, list) {
+    if (list[0] === false) { return "no data"; }
+    return list.map(function (v, i) { return (list.length > 1 ? (i ? "up " : "Down ") : "") + v.toFixed(k.digits); }).join(", ") + " " + k.unit;
+  }
+
+  function drawCharts() { [].forEach.call(document.querySelectorAll(".x-plot"), drawPlot); }
 
   function draw(card) {
     var body = [], foot = h("div", { "class": "x-foot" }), t, find;
     if (card.kv) { body.push(h("table", { "class": "x-kv" }, card.kv.map(function (r) { return h("tr", {}, h("td", {}, r[0]), h("td", {}, cell(r[1]))); }))); }
     if (card.ports) { body.push(h("div", { "class": "x-ports" }, card.ports.map(function (p) { return h("div", { "class": p[2] ? "up" : "" }, h("b", {}, p[0]), p[1]); }))); }
-    if (card.chart) {
-      body.push(h("canvas", { id: "x-chart", role: "img", "aria-label": "Internet speed over the last five minutes" }),
-        h("p", { "class": "x-legend" }, h("i", { "class": "x-dot down" }), "down ", h("i", { "class": "x-dot on" }), "up ", h("b", { id: "x-now" })));
-    }
+    if (card.chart) { body.push(chart("speed", true)); }
+    if (card.charts) { card.head = rangeButtons(card); body = body.concat(card.charts.map(function (k) { return chart(k); })); }
     if (card.conns !== undefined) { body.push(conns(card.conns)); }
     if (card.form) { body.push(form(card)); }
     if (card.login) { body.push(login(card)); }
     if (card.list) { body.push(rows(card)); }
     if (card.cols) {
-      t = table(card.cols, card.rows);
+      t = table(card.cols, card.rows, card.empty);
       if (card.search) {
         t.classList.add("x-log");
         find = h("input", { type: "search", placeholder: "Search", "class": "x-search" });
@@ -357,7 +445,7 @@
     } else if (!old.some(in_use)) {
       view.replaceChildren.apply(view, cards ? cards.map(draw) : [h("p", { "class": "x-empty" }, "Loading...")]);
     }
-    drawChart();
+    loadPast(); drawCharts();
   }
 
   // ---- data
@@ -391,7 +479,7 @@
         history.push([Math.max(n.rx - last.rx, 0) * 8 / 1e6 / dt, Math.max(n.tx - last.tx, 0) * 8 / 1e6 / dt]);
         if (history.length > 60) { history.shift(); }
         window.showRings([dc > 0 ? Math.round((dc - (n.idle - last.idle)) * 100 / dc) : 0, n.ram, n.conns]);
-        drawChart();
+        drawCharts();
       }
       info.textContent = [n.fw, n.board, "Up " + n.up].join(" \u00b7 ");
       last = n;
@@ -428,10 +516,11 @@
 
   var saved = sessionStorage.getItem("page");
   show(saved && MENU.some(function (m) { return m[1] === saved || (m[3] || []).some(function (s) { return s[1] === saved; }); }) ? saved : "dashboard");
+  window.addEventListener("resize", drawCharts);
   live(); setTimeout(live, 1000);
   setInterval(function () {
     if (document.hidden || !page) { return; }
-    live();
+    live(); loadPast();
     if (++ticks % 3 === 0 && REFRESH[page]) { load(page, true); }
   }, 5000);
 })();

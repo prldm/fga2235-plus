@@ -41,10 +41,13 @@ body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; }
 .x-card th { color: #9aa3ab; font-size: 13px; }
 .x-kv td:first-child { width: 42%; color: #9aa3ab; }
 .x-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #6b757d; }
-.x-dot.on { background: #4ade80; } .x-dot.warn { background: #fbbf24; } .x-dot.bad { background: #ef4444; } .x-dot.down { background: #7fa6d0; }
+.x-dot.on { background: #4ade80; } .x-dot.warn { background: #fbbf24; } .x-dot.bad { background: #ef4444; }
 .x-empty, .x-note { color: #9aa3ab; } .x-note { margin: 0; padding: 8px 14px; line-height: 1.5; }
-#x-chart { display: block; width: calc(100% - 28px); height: 290px; margin: 4px 14px 0; }
-.x-legend { margin: 0; padding: 6px 14px 4px; color: #9aa3ab; } .x-legend .x-dot:not(:first-child) { margin-left: 8px; } .x-legend b { float: right; color: #ffffff; font-weight: normal; }
+.x-plot canvas { display: block; width: calc(100% - 28px); height: 290px; margin: 4px 14px 0; touch-action: pan-y; } .x-plot.low canvas { height: 170px; }
+.x-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 14px 4px; color: #9aa3ab; } .x-legend b { margin-left: auto; color: #ffffff; font-weight: normal; }
+.x-key { display: inline-block; width: 14px; height: 3px; margin-right: 7px; border-radius: 2px; vertical-align: middle; } .x-key.off { height: 12px; background: rgba(239,68,68,.45); }
+.x-range { display: flex; gap: 4px; } .x-pick { margin: 0; padding: 0 9px; border: 1px solid transparent; border-radius: 4px; background: none; color: #dbe7f3; font: inherit; font-size: 14px; line-height: 20px; cursor: pointer; }
+.x-pick:hover { background: #4f7fb0; } .x-pick[aria-pressed=true] { border-color: #a9c6e6; background: #3f6a96; color: #ffffff; }
 .x-ports { display: flex; gap: 12px; padding: 6px 14px; }
 .x-ports div { flex: 1; padding: 8px; border: 1px solid #343a40; border-radius: 5px; text-align: center; color: #9aa3ab; }
 .x-ports b { display: block; color: #dde2e6; font-weight: normal; } .x-ports .up { border-color: #4ade80; }

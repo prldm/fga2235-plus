@@ -1,10 +1,12 @@
 -- Data source of the web UI (ajax/app.lua): one small JSON answer per page.
--- GET ?page=<id> returns cards, GET ?page=live returns raw counters, POST changes a setting.
+-- GET ?page=<id> returns cards, GET ?page=live returns raw counters,
+-- GET ?page=history&days=1|7 returns the points of the charts, POST changes a setting.
 -- A card has a title and some of:
 --   kv      label, value rows. A value is a string or { t = text, s = "on|off|warn|bad" }
 --   cols    + rows: a plain table
 --   form    fields with a Save button
 --   list    fields of a table whose rows can be added, edited and deleted
+--   charts  what to draw: speed, rx, temp; live = true: the last five minutes too
 --   actions buttons { name, label, confirm }
 -- A POST builds the same page again and only accepts what is on the card it names, so
 -- the browser can never write a setting that is not offered here.
@@ -643,6 +645,81 @@ local function ddns_state(section)
   return r
 end
 
+-- ---- history collected by /usr/bin/xhistory: the flash first, then what still waits in memory
+local HISTORY, WAITING = "/etc/xhistory/", "/tmp/xhistory/waiting"
+
+local function outages()
+  local list, open, seen = {}, nil, {}
+  for _, path in ipairs({ HISTORY .. "events.log", WAITING .. "-events.saving", WAITING .. "-events" }) do
+    for line, t, what, rx in (readfile(path) or ""):gmatch("((%d+) (%a+) (%S+))\n") do
+      t = tonumber(t)
+      if seen[line] then
+      elseif what == "up" then
+        if open then open.to, open = math.max(t, open.from), nil end
+      elseif open then
+        open.restart = open.restart or what == "start"
+      else
+        open = { from = t, rx = rx, restart = what == "start" }
+        list[#list + 1] = open
+      end
+      seen[line] = true
+    end
+  end
+  return list
+end
+
+-- Averages for the charts: 3 minutes a point for a day, 20 minutes for a week
+local function history(days)
+  local step = days == 7 and 1200 or 180
+  local count, now = days * 86400 / step, ngx.time()
+  local from = (math.floor(now / step) + 1 - count) * step
+  local sums, seen, total, peak = {}, {}, { 0, 0 }, { 0, 0 }
+  local files = {}
+  for day = math.floor(from / 86400), math.floor(now / 86400) do files[#files + 1] = HISTORY .. day .. ".log" end
+  files[#files + 1] = WAITING .. ".saving"
+  files[#files + 1] = WAITING
+  for _, path in ipairs(files) do
+    for t, down, up, rx, temp in (readfile(path) or ""):gmatch("(%d+) (%d+) (%d+) (%S+) (%S+)\n") do
+      local i = math.floor((tonumber(t) - from) / step) + 1
+      if i >= 1 and i <= count and not seen[t] then
+        seen[t] = true
+        local s = sums[i] or { 0, 0, 0, 0, 0, 0 }
+        sums[i] = s
+        down, up, rx, temp = tonumber(down), tonumber(up), tonumber(rx), tonumber(temp)
+        s[1], s[2], s[3] = s[1] + 1, s[2] + down, s[3] + up
+        -- no light is reported as minus infinity
+        if rx and temp and rx > -100 then s[4], s[5], s[6] = s[4] + 1, s[5] + rx, s[6] + temp end
+        total[1], total[2] = total[1] + down * 7500, total[2] + up * 7500
+        peak[1], peak[2] = math.max(peak[1], down), math.max(peak[2], up)
+      end
+    end
+  end
+  local out = { from = from, step = step, down = {}, up = {}, rx = {}, temp = {}, out = {}, total = total, peak = { peak[1] / 1000, peak[2] / 1000 } }
+  for i = 1, count do
+    local s = sums[i]
+    out.down[i], out.up[i] = s and tonumber(format("%.2f", s[2] / s[1] / 1000)), s and tonumber(format("%.2f", s[3] / s[1] / 1000))
+    local light = s and s[4] > 0
+    out.rx[i], out.temp[i] = light and tonumber(format("%.2f", s[5] / s[4])), light and tonumber(format("%.1f", s[6] / s[4]))
+    for _, k in ipairs({ "down", "up", "rx", "temp" }) do out[k][i] = out[k][i] or false end
+  end
+  for _, o in ipairs(outages()) do
+    if (o.to or now) >= from then out.out[#out.out + 1] = { o.from, o.to or now } end
+  end
+  return out
+end
+
+local function outage_card()
+  local rows = {}
+  for _, o in ipairs(outages()) do
+    local s = o.to and o.to - o.from
+    table.insert(rows, 1, { { at = o.from }, o.to and { at = o.to } or { t = "Still down", s = "bad" },
+      s and (s < 60 and s .. " s" or s < 3600 and format("%dm %ds", math.floor(s / 60), s % 60) or duration(s)) or "",
+      o.restart and "Router restart" or "Connection lost", tonumber(o.rx) and o.rx .. " dBm" or "" })
+  end
+  for i = #rows, 51, -1 do rows[i] = nil end
+  return { title = "Internet outages", cols = { "From", "Until", "Length", "Reason", "RX power at that time" }, rows = rows, empty = "None in the last 7 days" }
+end
+
 local CAUSES = { PWR = "Power was off", CRASH = "Crash", CLI = "Command line", GUI = "Web page", CWMP = "Telekom", UPGRADE = "Firmware update", ROLLBACK = "Firmware rollback", RTFD = "Factory reset", WATCHDOG = "Watchdog", DGASP = "Power was off" }
 local function last_restart()
   local c = get("rpc.system.RebootCause")
@@ -657,7 +734,7 @@ local PAGES = {
   end,
 
   traffic = function()
-    return { { title = "Throughput", chart = true }, { title = "Traffic by device", conns = get("rpc.xcustom.conns"),
+    return { { title = "Throughput", charts = { "speed" }, live = true }, { title = "Traffic by device", conns = get("rpc.xcustom.conns"),
       note = "Totals cover currently open connections only. Speeds are approximate." } }
   end,
 
@@ -762,7 +839,8 @@ local PAGES = {
       { "Voltage", number(p .. "status.VCC", "%.2f V") },
       { "Laser bias", number(p .. "status.US_Tx_BIAS", "%.1f mA") },
       { "RX errors", get(o .. "Stats.ErrorsReceived") } } },
-      { title = "Alarms", half = true, kv = alarms } }
+      { title = "Alarms", half = true, kv = alarms },
+      { title = "Signal history", charts = { "rx", "temp" } }, outage_card() }
   end,
 
   iptv = function()
@@ -1128,6 +1206,7 @@ return function()
 
   local page = untaint(ngx.req.get_uri_args().page or "")
   if page == "live" then live() end
+  if page == "history" then send(history(untaint(ngx.req.get_uri_args().days or "") == "7" and 7 or 1)) end
   if not PAGES[page] then ngx.exit(ngx.HTTP_NOT_FOUND) end
   send(PAGES[page]())
 end
