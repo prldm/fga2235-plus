@@ -7,6 +7,7 @@ Web UI enhancements and tuning for the Technicolor FGA2235 (GCNT-R) router. Unof
 - **DNS Status**: live response times, DNS servers, Telekom DNS switch, rebind protection
 - **Optical Signal**: signal levels, module temperature, alarms
 - **Traffic**: live WAN graph, connections and speed per device
+- **History**: one week of speed, optical signal and internet outages, collected on the router
 - **Services**: switches for optional services, status of the essential ones
 - **Telekom Hotspot**: on/off switch for the hidden public hotspot
 - **DuckDNS**: easy setup for IPv4 and IPv6, reports a refused token
@@ -15,6 +16,6 @@ Web UI enhancements and tuning for the Technicolor FGA2235 (GCNT-R) router. Unof
 - **Larger connection table** and shorter UDP timeouts
 - **Engineer pages** opened to the admin user
 
-`files/` mirrors the paths on the router. `config/` holds the needed settings in `uci batch` format.
+`files/` mirrors the paths on the router. `config/` holds the needed settings in `uci batch` format. The history needs its service: `chmod +x /etc/init.d/xhistory && /etc/init.d/xhistory enable && /etc/init.d/xhistory start`.
 
 Use at your own risk. The additions are licensed under GPL-3.0; modified stock files remain the property of their owners.
