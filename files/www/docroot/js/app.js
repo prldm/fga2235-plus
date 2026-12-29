@@ -45,9 +45,12 @@
     say.timer = setTimeout(function () { toast.className = "x-toast"; }, 5000);
   }
 
+  // Signed out: the login page comes instead of the data. Any other answer is a failure, reloading would only repeat it.
   function answer(r) {
-    if (r.redirected || (r.headers.get("content-type") || "").indexOf("json") < 0) { location.reload(); throw new Error("signed out"); }
-    return r.json();
+    var json = (r.headers.get("content-type") || "").indexOf("json") >= 0;
+    if (r.ok && json && !r.redirected) { return r.json(); }
+    if (r.redirected || r.ok || r.status === 401 || r.status === 403) { location.reload(); throw new Error("signed out"); }
+    throw new Error("error " + r.status);
   }
 
   // Sends one change of a card; resolves with the error text, if there is one
@@ -349,7 +352,11 @@
         render(id);
         if (data.some(function (c) { return c.busy; })) { setTimeout(function () { if (page === id) { load(id, true); } }, 1500); }
       }
-    }).catch(function () { if (!cache[id] && page === id) { say("The router did not answer", true); } })
+    }).catch(function () {
+      if (!cache[id] && page === id) {
+        view.replaceChildren(h("p", { "class": "x-empty" }, "This page could not be loaded. ", button("Try again", function () { show(id); })));
+      }
+    })
       .then(function () { loading[id] = false; });
   }
 
