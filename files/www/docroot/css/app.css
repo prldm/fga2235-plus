@@ -2,7 +2,8 @@
 .container { box-sizing: border-box; width: 100% !important; max-width: 1480px; padding: 0 24px; }
 .container > .row { width: auto; margin-left: 0; }
 .rleft-footer, .footercontent-main-top, .footercontent-main { display: none; }
-#app { color-scheme: dark; display: flex; gap: 20px; align-items: flex-start; margin: 0 0 40px; font-size: 15px; line-height: 22px; color: #dde2e6; }
+#app { color-scheme: dark; display: flex; gap: 20px; align-items: flex-start; margin: 0 0 20px; font-size: 15px; line-height: 22px; color: #dde2e6; }
+.x-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; margin: 0 0 24px; padding: 10px 14px; background: #191c1f; border: 1px solid #2b3035; border-radius: 6px; font-size: 13px; color: #9aa3ab; }
 .x-menu { flex: 0 0 230px; background: #191c1f; border: 1px solid #2b3035; border-radius: 6px; padding: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .x-menu button { display: flex; align-items: center; gap: 11px; width: 100%; margin: 0; padding: 9px 11px; border: 0; border-radius: 5px; background: none; color: #c5ccd2; font: inherit; text-align: left; cursor: pointer; }
 .x-menu button:hover { background: #23282c; color: #ffffff; }
