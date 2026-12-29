@@ -18,7 +18,7 @@
       [["Status", "status"], ["Administration", "admin"], ["Time and NTP", "time"], ["Backup and restart", "maintenance"], ["Log", "log"], ["Diagnostics", "diagnostics"]]]
   ];
   var REFRESH = { dashboard: 1, wclients: 1, clients: 1, traffic: 1 };
-  var cache = {}, loading = {}, dirty = false, lists = 0, page, history = [], last, lastConns, ticks = 0;
+  var cache = {}, loading = {}, lists = 0, page, history = [], last, lastConns, ticks = 0;
   var root = document.getElementById("app"), menu, view, toast;
 
   function h(tag, attrs) {
@@ -53,8 +53,12 @@
     throw new Error("error " + r.status);
   }
 
-  // Sends one change of a card; resolves with the error text, if there is one
-  function post(card, what, data) {
+  // The card around an element has unsaved input
+  function touch(e) { var c = e.closest(".x-card"); if (c) { c.dirty = true; } }
+
+  // Sends one change of a card; resolves with the error text, if there is one.
+  // keep: something else is still being typed in this card
+  function post(card, what, data, keep) {
     var body = { CSRFtoken: token(), _page: page, _card: card.title, _do: what }, id = page;
     Object.keys(data || {}).forEach(function (k) { body[k] = data[k]; });
     say(card.busy_text || "Saving");
@@ -62,7 +66,8 @@
       if (r.error) { say(r.error, true); return r.error; }
       say("Saved");
       if (r.move) { say("The router moves to " + r.move); setTimeout(function () { location.href = "https://" + r.move + "/"; }, 12000); return; }
-      dirty = false; cache = {};
+      if (!keep) { card.box.dirty = false; }
+      cache = {};
       [300, 4000].forEach(function (ms) { setTimeout(function () { if (page === id) { load(id, true); } }, ms); });
     }).catch(function () { say("The router did not answer. Check the setting again in a few seconds.", true); return "No answer"; });
   }
@@ -96,7 +101,6 @@
     function first() { box.replaceChildren(button(text, function () { if (question) { second(); } else { click(); } }, cls)); }
     function second() {
       box.replaceChildren(h("em", {}, question), button("Cancel", first), button(text, function () { first(); click(); }, "x-btn bad"));
-      dirty = true;
     }
     first();
     return box;
@@ -104,7 +108,7 @@
 
   function input(f, value) {
     var e, id;
-    if (f.type === "switch") { e = toggle(value === "1", function () { dirty = true; if (e.changed) { e.changed(); } }); return e; }
+    if (f.type === "switch") { e = toggle(value === "1", function () { touch(e); if (e.changed) { e.changed(); } }); return e; }
     if (f.type === "select") {
       e = h("select", {}, f.options.map(function (o) { return h("option", { value: o[0] }, o[1]); }));
       if (!f.options.some(function (o) { return o[0] === value; })) { e.prepend(h("option", { value: value }, value || "Not set")); }
@@ -113,7 +117,7 @@
       if (f.options && f.options.length) { id = "x-list" + (++lists); }
       e = h("input", { type: f.type, value: value, list: id, autocomplete: f.type === "password" ? "new-password" : "off", spellcheck: "false" });
     }
-    e.oninput = function () { dirty = true; if (e.changed) { e.changed(); } };
+    e.oninput = function () { touch(e); if (e.changed) { e.changed(); } };
     e.value2 = function () { return e.value; };
     if (id) { e.after2 = h("datalist", { id: id }, f.options.map(function (o) { return h("option", { value: o[0], label: o[1] }); })); }
     if (f.reveal) { e.after2 = button("Show", function () { e.type = e.type === "password" ? "text" : "password"; this.textContent = e.type === "password" ? "Show" : "Hide"; }, "x-eye"); }
@@ -156,7 +160,7 @@
     var box;
     if (!card.auto) { return editor(card, card.form, null, card.submit || "Save", function (d) { return post(card, "form", d); }); }
     box = fields(card.form);
-    Object.keys(box.inputs).forEach(function (n) { box.inputs[n].changed = function () { dirty = false; post(card, "form", box.read()); }; });
+    Object.keys(box.inputs).forEach(function (n) { box.inputs[n].changed = function () { card.box.dirty = false; post(card, "form", box.read()); }; });
     return box;
   }
 
@@ -164,7 +168,7 @@
   function rows(card) {
     var cols = card.list.filter(function (f) { return f.type !== "password"; }), canEdit = !card.noedit;
     var body = h("tbody", {}), span = cols.length + 1, open;
-    function close() { if (open) { open.remove(); open = null; dirty = false; } }
+    function close() { if (open) { open.remove(); open = null; card.box.dirty = false; } }
     function edit(item, after) {
       close();
       var values = item ? item.v : {}, e = editor(card, card.list, item ? values : null, "Save", function (d) {
@@ -173,7 +177,7 @@
       }, close);
       open = h("tr", { "class": "x-editor" }, h("td", { colspan: span }, e));
       if (after) { after.after(open); } else { body.prepend(open); }
-      dirty = true;
+      open.row = after; card.box.dirty = true;
       var first = e.querySelector("input, select"); if (first) { first.focus(); }
     }
     card.items = Array.isArray(card.items) ? card.items : [];
@@ -183,14 +187,17 @@
         if (f.type === "switch") {
           return h("td", {}, toggle(v === "1", function (on, b) {
             var d = { _row: item.id }; d[f.name] = on ? "1" : "0"; b.disabled = true;
-            post(card, "row", d).then(function (err) { b.disabled = false; if (err) { b.flip(); } });
+            post(card, "row", d, open).then(function (err) { b.disabled = false; if (err) { b.flip(); } });
           }));
         }
         if (f.type === "select") { o = f.options.filter(function (x) { return x[0] === v; })[0]; v = o ? o[1] : v; }
         return h("td", {}, cell(v));
       }));
       tr.append(h("td", { "class": "x-tools" }, canEdit ? button("Edit", function () { edit(item, tr); }) : null,
-        card.fixed && !card.candel ? null : ask("Delete", "Delete it?", function () { post(card, "delete", { _row: item.id }); })));
+        card.fixed && !card.candel ? null : ask("Delete", "Delete it?", function () {
+          if (open && open.row === tr) { close(); }
+          post(card, "delete", { _row: item.id }, open).then(function (err) { if (!err) { tr.remove(); } });
+        })));
       body.append(tr);
     });
     if (!card.items.length) { body.append(h("tr", {}, h("td", { colspan: span, "class": "x-empty" }, "Nothing here yet"))); }
@@ -218,7 +225,7 @@
 
   function upload(card) {
     var u = card.upload, file = h("input", { type: "file" });
-    file.onchange = function () { dirty = true; };
+    file.onchange = function () { touch(file); };
     return h("div", { "class": "x-foot x-upload" }, file, ask(u.label, u.confirm, function () {
       if (!file.files[0]) { say("Choose a file first", true); return; }
       var d = new FormData(); d.append("CSRFtoken", token()); d.append(u.field, file.files[0]);
@@ -240,7 +247,7 @@
         $.getScript("/js/srp-min.js").done(function () {
           var srp = new SRP();
           srp.success = function () { srp.generateSaltAndVerifier("/password.lp", card.login, d.b); };
-          srp.passwordchanged = function () { dirty = false; done(); say("Password changed, sign in again"); setTimeout(function () { location.reload(); }, 2500); };
+          srp.passwordchanged = function () { card.box.dirty = false; done(); say("Password changed, sign in again"); setTimeout(function () { location.reload(); }, 2500); };
           srp.error_message = function () { done("The current password is wrong or the router refused the new one"); };
           srp.identify("/password.lp", card.login, d.a);
         }).fail(function () { done("The router did not answer"); });
@@ -331,14 +338,22 @@
     if (foot.childNodes.length) { body.push(foot); }
     if (card.upload) { body.push(upload(card)); }
     var link = card.head || (card.go ? h("a", { "class": "x-link", onclick: function () { show(card.go); } }, "Details") : null);
-    return h("section", { "class": "x-card" + (card.half ? " half" : "") }, h("h3", {}, card.title, link), h("div", { "class": "x-body" }, body));
+    card.box = h("section", { "class": "x-card" + (card.half ? " half" : "") }, h("h3", {}, card.title, link), h("div", { "class": "x-body" }, body));
+    card.box.name = card.title;
+    return card.box;
   }
 
+  // Being typed in, or asking before a button does its work
+  function in_use(box) { return box.dirty || box.querySelector(".x-ask em"); }
+
   function render(id) {
-    // keep what is being typed or chosen
-    if (dirty && view.dataset.page === id) { return; }
+    var old = view.dataset.page === id ? [].slice.call(view.children) : [], cards = cache[id];
     view.dataset.page = id;
-    view.replaceChildren.apply(view, cache[id] ? cache[id].map(draw) : [h("p", { "class": "x-empty" }, "Loading...")]);
+    if (cards && old.length === cards.length && cards.every(function (c, i) { return old[i].name === c.title; })) {
+      cards.forEach(function (c, i) { if (!in_use(old[i])) { old[i].replaceWith(draw(c)); } });
+    } else if (!old.some(in_use)) {
+      view.replaceChildren.apply(view, cards ? cards.map(draw) : [h("p", { "class": "x-empty" }, "Loading...")]);
+    }
     drawChart();
   }
 
@@ -361,7 +376,7 @@
   }
 
   function show(id) {
-    page = id; dirty = false;
+    page = id; view.dataset.page = "";
     sessionStorage.setItem("page", id);
     drawMenu(); render(id); load(id);
   }
