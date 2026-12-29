@@ -119,7 +119,8 @@ local function F(path, label, kind, x)
   f.name, f.label, f.type = path, label, kind
   if f.value == nil and not f.virtual then f.value = kind == "password" and "" or get(path) end
   if kind == "switch" and f.on then f.value = f.value == f.on and "1" or "0" end
-  if kind == "password" and f.value == "" then f.hint = f.hint or "Leave empty to keep the current one" end
+  -- the page only learns that there is a password, not what it is
+  if kind == "password" and not f.virtual then f.set = get(path) ~= "" end
   return f
 end
 
@@ -196,12 +197,13 @@ local function L(title, base, fields, x)
     card.items = {}
     for _, r in ipairs(sorted(tree((base:gsub("@%.$", ""))), card.sort or "_id")) do
       if not card.filter or card.filter(r) then
-        local v = {}
+        local v, set = {}, {}
         for _, f in ipairs(fields) do
+          if f.type == "password" and (r[f.name] or "") ~= "" then set[f.name] = true end
           v[f.name] = f.type ~= "password" and (r[f.name] or "") or ""
           if f.type == "switch" and f.on then v[f.name] = v[f.name] == f.on and "1" or "0" end
         end
-        card.items[#card.items + 1] = { id = r._id, v = v }
+        card.items[#card.items + 1] = { id = r._id, v = v, set = set }
       end
     end
   end
@@ -970,7 +972,7 @@ local PAGES = {
         F(N .. "primary_proxy", "Proxy", "text", { check = host }), F(N .. "primary_proxy_port", "Proxy port", "text", { check = num(1, 65535), more = true }),
         F(N .. "reg_expire", "Registration expiry (s)", "text", { check = num(60, 86400), more = true }) } },
       L("SIP accounts", "rpc.mmpbx.sip_profile.", { C("enabled", "On", "switch"), C("uri", "SIP URI", "text"), C("user_name", "User name", "text"),
-        C("display_name", "Display name", "text"), C("password", "Password", "password", { hint = "Leave empty to keep the current one" }) }, { fixed = true }),
+        C("display_name", "Display name", "text"), C("password", "Password", "password") }, { fixed = true }),
       { title = "Call log", cols = { "Direction", "Number", "Start", "End" }, rows = calls, actions = #calls > 0 and { { name = "clear", label = "Clear", confirm = "Deletes all entries.",
         run = function() return write({ ["rpc.mmpbx.calllog.clear"] = "1" }) end } } or nil } }
   end,

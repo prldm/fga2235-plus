@@ -116,6 +116,8 @@
     } else {
       if (f.options && f.options.length) { id = "x-list" + (++lists); }
       e = h("input", { type: f.type, value: value, list: id, autocomplete: f.type === "password" ? "new-password" : "off", spellcheck: "false" });
+      // a stored password: dots in its place, the real one stays on the router
+      if (f.set) { e.placeholder = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"; e.className = "x-set"; }
     }
     e.oninput = function () { touch(e); if (e.changed) { e.changed(); } };
     e.value2 = function () { return e.value; };
@@ -131,7 +133,7 @@
       var e, row;
       if (f["static"]) { return; }
       e = inputs[f.name] = input(f, (values ? values[f.name] : f.value) || "");
-      row = h("tr", { "class": f.type === "switch" ? "x-sw" : "" }, h("td", {}, f.label), h("td", { "class": f.reveal ? "x-reveal" : "" }, e, e.after2, f.hint ? h("small", {}, f.hint) : null));
+      row = h("tr", { "class": f.type === "switch" ? "x-sw" : "" }, h("td", {}, f.label), h("td", { "class": f.reveal ? "x-reveal" : "" }, e, e.after2, f.hint || f.set ? h("small", {}, f.hint || "Leave empty to keep the current one") : null));
       row.when = f.when; (f.more ? more : rows).push(row);
     });
     function update() {
@@ -171,7 +173,8 @@
     function close() { if (open) { open.remove(); open = null; card.box.dirty = false; } }
     function edit(item, after) {
       close();
-      var values = item ? item.v : {}, e = editor(card, card.list, item ? values : null, "Save", function (d) {
+      var values = item ? item.v : {}, list = card.list.map(function (f) { return item && item.set && item.set[f.name] ? Object.assign({}, f, { set: true }) : f; });
+      var e = editor(card, list, item ? values : null, "Save", function (d) {
         d._row = item ? item.id : "";
         return post(card, "row", d);
       }, close);
