@@ -19,8 +19,7 @@ for i = 1, math.min(#general, 2) do
   local ms = st.dnstime(general[i].value)
   row(general[i].value .. (ms and ": " .. ms .. " ms" or ": no answer"), not ms and "red")
 end
-local own = st.get("uci.dhcp.dnsmasq.@dnsmasq.noresolv") == "1" and #general > 0
-row(own and "Telekom DNS not used" or "Telekom DNS in use", not own and "orange")
+row(st.usesprovider(general) and "Telekom DNS used" or "Custom DNS used")
 local rebind = st.get("uci.dhcp.dnsmasq.@dnsmasq.rebind_protection") == "1"
 row("Rebind protection " .. (rebind and "on" or "off"), not rebind and "off")
 

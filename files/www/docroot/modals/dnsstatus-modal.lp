@@ -36,7 +36,11 @@ ngx.print(ui_helper.createHeader("DNS Status", false, false))
 ngx.print('<div class="modal-body update"><form class="form-horizontal" method="post" action="modals/dnsstatus-modal.lp"><fieldset>')
 ngx.print(ui_helper.createMessages(message_helper.popMessages()))
 ngx.print('<legend>DNS servers</legend>')
+local provider = st.providerdns()
 if editable then
+  if #provider >= 2 then
+    ngx.print(ui_helper.createSwitch("Use Telekom DNS", "telekom_dns", st.usesprovider(st.dnsservers()) and "1" or "0"))
+  end
   ngx.print(ui_helper.createInputText("Primary", "dns1", content.dns1, nil, help and help.dns1))
   ngx.print(ui_helper.createInputText("Secondary", "dns2", content.dns2, nil, help and help.dns2))
   ngx.print([[<div class="control-group"><label class="control-label">Quick choice</label><div class="controls">
@@ -55,7 +59,7 @@ for _, s in ipairs(st.dnsservers()) do
 end
 local ms = st.dnstime("127.0.0.1")
 ngx.print(st.row("Router (used by your devices)", ms and ms .. " ms" or "no answer"))
-ngx.print(st.row("Telekom DNS for normal browsing", st.get(D .. "noresolv") == "1" and "not used" or "in use"))
+ngx.print(st.row("In use", st.usesprovider(st.dnsservers()) and "Telekom DNS" or "Custom DNS"))
 ngx.print('</tbody></table>')
 if #domains > 0 then
   ngx.print('<legend>Telekom service names (sent to Telekom only)</legend>' .. TABLE)
@@ -71,9 +75,23 @@ if editable then
   ngx.print([[<script>
 $("#modal-no-change").hide();
 $("#modal-changes").show();
-$(".xd-set").click(function () {
-  $("input[name=dns1]").val($(this).data("a"));
-  $("input[name=dns2]").val($(this).data("b"));
+]] .. string.format('var telekomDns = ["%s", "%s"];', provider[1] or "", provider[2] or "") .. [[
+
+function setDns(a, b) {
+  $("input[name=dns1]").val(a);
+  $("input[name=dns2]").val(b);
+}
+function lockDns() {
+  $("input[name=dns1], input[name=dns2]").prop("readonly", $("input[name=telekom_dns]").val() == "1");
+}
+$("input[name=telekom_dns]").change(function () {
+  if ($(this).val() == "1") { setDns(telekomDns[0], telekomDns[1]); } else { setDns("1.1.1.1", "1.0.0.1"); }
+  lockDns();
 });
+$(".xd-set").click(function () {
+  if ($("input[name=telekom_dns]").val() == "1") { $("input[name=telekom_dns]").closest(".switch").click(); }
+  setDns($(this).data("a"), $(this).data("b"));
+});
+lockDns();
 </script>]])
 end

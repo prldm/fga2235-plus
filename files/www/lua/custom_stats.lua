@@ -103,4 +103,24 @@ function M.dnsservers()
   return general, domains
 end
 
+-- DNS servers the provider assigned to the internet connection
+function M.providerdns()
+  local list = {}
+  for ip in (M.readfile("/tmp/resolv.conf.ppp") or ""):gmatch("nameserver%s+(%d+%.%d+%.%d+%.%d+)") do
+    list[#list + 1] = ip
+  end
+  return list
+end
+
+-- Does normal browsing use the provider's DNS servers?
+function M.usesprovider(general)
+  if #general == 0 or M.get("uci.dhcp.dnsmasq.@dnsmasq.noresolv") ~= "1" then return true end
+  local provider = {}
+  for _, ip in ipairs(M.providerdns()) do provider[ip] = true end
+  for _, s in ipairs(general) do
+    if not provider[s.value] then return false end
+  end
+  return true
+end
+
 return M
