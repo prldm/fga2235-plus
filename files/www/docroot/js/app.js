@@ -403,7 +403,7 @@
   $("#logged .btn").first().on("click", function (e) { e.stopPropagation(); $("#logged .dropdown-toggle").dropdown("toggle"); });
 
   var saved = sessionStorage.getItem("page");
-  show(MENU.some(function (m) { return m[1] === saved || (m[3] || []).some(function (s) { return s[1] === saved; }); }) ? saved : "dashboard");
+  show(saved && MENU.some(function (m) { return m[1] === saved || (m[3] || []).some(function (s) { return s[1] === saved; }); }) ? saved : "dashboard");
   live(); setTimeout(live, 1000);
   setInterval(function () {
     if (document.hidden || !page) { return; }
