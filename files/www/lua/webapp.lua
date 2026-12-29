@@ -384,7 +384,7 @@ local function wifi_form(a, guest)
   if not guest then
     fields[#fields + 1] = F(ap .. "wps.admin_state", "WPS", "switch", { hint = "Lets a device join without the password" })
     if wps then
-      fields[#fields + 1] = F("pin", "WPS PIN of a device", "text", { virtual = true, value = "", when = { ap .. "wps.admin_state", "1" }, hint = "Only for a device that shows a PIN",
+      fields[#fields + 1] = F("pin", "WPS PIN", "text", { virtual = true, value = "", when = { ap .. "wps.admin_state", "1" }, hint = "The PIN shown by the device",
         check = function(v) if not v:match("^%d%d%d%d$") and not v:match("^%d%d%d%d%d%d%d%d$") then return "4 or 8 digits" end end })
     end
     local channels = { { "auto", "Auto" } }
@@ -398,14 +398,14 @@ local function wifi_form(a, guest)
     fields[#fields + 1] = F(r .. "sgi", "Short guard interval", "switch", { more = true })
     fields[#fields + 1] = F(r .. "frame_bursting", "Frame bursting", "switch", { more = true })
     if a.radio == "radio_5G" then
-      fields[#fields + 1] = F("uci.wireless.wifi-device.@radio_5G.exclude_weatherband_channels", "Skip weather radar channels", "switch", { more = true })
+      fields[#fields + 1] = F("uci.wireless.wifi-device.@radio_5G.exclude_weatherband_channels", "Avoid weather radar channels", "switch", { more = true })
     end
   end
-  fields[#fields + 1] = F(ap .. "public", "Visible name", "switch", { more = true })
-  fields[#fields + 1] = F(ap .. "ap_isolation", "Isolate clients from each other", "switch", { more = true })
+  fields[#fields + 1] = F(ap .. "public", "Broadcast SSID", "switch", { more = true })
+  fields[#fields + 1] = F(ap .. "ap_isolation", "AP isolation", "switch", { more = true })
   return { title = get(r .. "band") .. (guest and " guest network" or " network"), half = true, form = fields,
     busy_text = "Saving, the Wi-Fi restarts for a few seconds",
-    actions = wps and { { name = "wps", label = "WPS button", confirm = "Then press WPS on the device within two minutes.",
+    actions = wps and { { name = "wps", label = "WPS push button", confirm = "Then press WPS on the device within two minutes.",
       run = function() return write({ [ap .. "wps.enrollee_pbc"] = "1" }) end } } or nil,
     save = function(v, set)
       local mode, pass = v[ap .. "security.mode"], v.password or ""
@@ -463,7 +463,7 @@ end
 
 local function lan_form()
   local card
-  card = { title = "Router address", half = true, form = {
+  card = { title = "LAN IP", half = true, form = {
     F(LAN .. "ipaddr", "IP address", "text", { need = true, check = ip4 }),
     F(LAN .. "netmask", "Subnet mask", "text", { need = true, check = mask }),
     F(DNSMASQ .. "domain", "Local domain", "text", { check = host, also = { LAN .. "domain" } }) },
@@ -502,8 +502,8 @@ local function dhcp_form()
   local when = { DHCP .. "dhcpv4", "1" }
   return { title = "DHCP server", half = true, form = {
     F(DHCP .. "dhcpv4", "Enabled", "switch", { on = "server", off = "disabled" }),
-    F("first", "First address", "text", { virtual = true, value = num2ip(first), check = in_lan, need = true, when = when }),
-    F("last", "Last address", "text", { virtual = true, value = num2ip(first + (tonumber(get(DHCP .. "limit")) or 1) - 1), check = in_lan, need = true, when = when }),
+    F("first", "Start IP", "text", { virtual = true, value = num2ip(first), check = in_lan, need = true, when = when }),
+    F("last", "End IP", "text", { virtual = true, value = num2ip(first + (tonumber(get(DHCP .. "limit")) or 1) - 1), check = in_lan, need = true, when = when }),
     F(DHCP .. "leasetime", "Lease time", "text", { need = true, when = when, options = { { "1h", "1 hour" }, { "12h", "12 hours" }, { "24h", "1 day" }, { "7d", "7 days" } },
       check = function(v) if not v:match("^%d+[smhdw]?$") then return "use a number and s, m, h, d or w, for example 24h" end end }),
     F("dns", "DNS server", "text", { virtual = true, value = option and option.value:sub(3) or "", when = when, hint = "Empty: the router itself",
@@ -511,7 +511,7 @@ local function dhcp_form()
     save = function(v, set)
       if v[DHCP .. "dhcpv4"] ~= "1" then return end
       local a, b = ip2num(v.first), ip2num(v.last)
-      if b < a then return "Last address: it is before the first one" end
+      if b < a then return "End IP: it is before the first one" end
       set[DHCP .. "start"], set[DHCP .. "limit"] = format("%.0f", a - net), format("%.0f", b - a + 1)
       local path = option and DHCP .. "dhcp_option." .. option._id .. "."
       if v.dns == "" then
@@ -525,9 +525,9 @@ end
 
 local function ipv6_form()
   local assign, kept = LAN .. "ip6assign", LAN .. "tch_ip6assign"
-  return { title = "IPv6 for devices", half = true, form = {
+  return { title = "IPv6 LAN", half = true, form = {
     F(DHCP .. "dhcpv6", "Enabled", "switch", { on = "server", off = "disabled", also = { DHCP .. "ra" } }),
-    F("rpc.network.ula_enable", "Local addresses (ULA)", "switch", {}) },
+    F("rpc.network.ula_enable", "Unique local addresses (ULA)", "switch", {}) },
     save = function(v, set)
       local now, old = get(assign), get(kept)
       if v[DHCP .. "dhcpv6"] == "1" then
@@ -549,7 +549,7 @@ local function device_lists()
       reserved = lease and "1" or "0" } }
   end
   local fields = { C("FriendlyName", "Device", "text", { need = true, check = name }), C("IPv4", "IP address", "text", { static = true }),
-    C("MACAddress", "MAC address", "text", { static = true }), C("link", "Link", "text", { static = true }), C("reserved", "Fixed IP address", "switch") }
+    C("MACAddress", "MAC address", "text", { static = true }), C("link", "Connection", "text", { static = true }), C("reserved", "Reserved IP", "switch") }
   local function change(row, v)
     if v.FriendlyName then
       local err = write({ ["sys.hosts.host." .. row.id .. ".FriendlyName"] = v.FriendlyName })
@@ -579,7 +579,7 @@ local function ping_cards()
   end
   table.sort(hops, function(a, b) return (tonumber(a[1]) or 0) < (tonumber(b[1]) or 0) end)
   local running = false
-  for _, c in ipairs({ { "nexthop_ping", "Telekom gateway" }, { "dnsserver1_ping", "DNS server" } }) do
+  for _, c in ipairs({ { "nexthop_ping", "Gateway" }, { "dnsserver1_ping", "DNS server" } }) do
     local s = get(WANIF .. c[1])
     running = running or s == "Requested"
     checks[#checks + 1] = { c[2], { t = s == "Requested" and "Checking" or s == "None" and "Not checked yet" or s, s = s == "Success" and "on" or (s == "None" or s == "Requested") and "off" or "bad" } }
@@ -592,13 +592,13 @@ local function ping_cards()
     { title = "Ping", half = true, submit = "Start", busy = state1 == "Requested", form = {
       F(PING .. "Host", "Address", "text", { need = true, check = host }), F(PING .. "ProtocolVersion", "Protocol", "select", { options = IPV }),
       F(PING .. "NumberOfRepetitions", "Packets", "text", { need = true, check = num(1, 10) }) },
-      kv = state1 == "Complete" and { { "Answers", get(PING .. "SuccessCount") .. " of " .. get(PING .. "NumberOfRepetitions") }, { "Average", get(PING .. "AverageResponseTime") .. " ms" },
-        { "Fastest, slowest", get(PING .. "MinimumResponseTime") .. ", " .. get(PING .. "MaximumResponseTime") .. " ms" } }
+      kv = state1 == "Complete" and { { "Replies", get(PING .. "SuccessCount") .. " of " .. get(PING .. "NumberOfRepetitions") }, { "Average", get(PING .. "AverageResponseTime") .. " ms" },
+        { "Min, max", get(PING .. "MinimumResponseTime") .. ", " .. get(PING .. "MaximumResponseTime") .. " ms" } }
         or { { "Result", state1 == "Requested" and "Running" or state1 == "None" and "Not started" or state1 } },
       save = function(_, set) set[PING .. "Interface"], set[PING .. "DiagnosticsState"] = "", "Requested" end },
     { title = "Traceroute", half = true, submit = "Start", busy = state2 == "Requested", form = {
       F(TRACE .. "Host", "Address", "text", { need = true, check = host }), F(TRACE .. "ProtocolVersion", "Protocol", "select", { options = IPV }),
-      F(TRACE .. "MaxHopCount", "Hops at most", "text", { need = true, check = num(1, 64) }) },
+      F(TRACE .. "MaxHopCount", "Max hops", "text", { need = true, check = num(1, 64) }) },
       kv = { { "Result", state2 == "Requested" and "Running" or state2 == "None" and "Not started" or state2 } },
       cols = #hops > 0 and { "Hop", "Name", "Address", "Time" } or nil, rows = hops,
       save = function(_, set) set[TRACE .. "DiagnosticsState"] = "Requested" end }
@@ -615,8 +615,8 @@ local function rule_list(title, base, check)
     C("src", "Direction", "select", { value = "wan", options = { { "wan", "Incoming" }, { "lan", "Outgoing" } } }),
     C("target", "Action", "select", { value = "DROP", options = { { "ACCEPT", "Allow" }, { "DROP", "Drop" }, { "REJECT", "Reject" } } }),
     C("proto", "Protocol", "select", { value = "tcp", options = PROTOFW }),
-    C("src_ip", "Source address", "text", { check = check }), C("src_port", "Source port", "text", { check = ports }),
-    C("dest_ip", "Target address", "text", { check = check }), C("dest_port", "Target port", "text", { check = ports }) }, {
+    C("src_ip", "Source IP", "text", { check = check }), C("src_port", "Source port", "text", { check = ports }),
+    C("dest_ip", "Destination IP", "text", { check = check }), C("dest_port", "Destination port", "text", { check = ports }) }, {
     fill = function(v, set) if v.src then set.dest = v.src == "wan" and "lan" or "wan" end end })
 end
 
@@ -674,7 +674,7 @@ local PAGES = {
     end
     local known = { { "1.1.1.1", "Cloudflare" }, { "1.0.0.1", "Cloudflare 2" }, { "9.9.9.9", "Quad9" }, { "149.112.112.112", "Quad9 2" }, { "8.8.8.8", "Google" }, { "8.8.4.4", "Google 2" } }
     local dns = { title = "DNS", half = true, form = {
-      F("mode", "Servers", "select", { virtual = true, value = mode, options = #provider >= 2 and { { "custom", "Own choice" }, { "telekom", "Telekom" } } or { { "custom", "Own choice" } } }),
+      F("mode", "Servers", "select", { virtual = true, value = mode, options = #provider >= 2 and { { "custom", "Custom" }, { "telekom", "Telekom" } } or { { "custom", "Custom" } } }),
       F("dns1", "Primary", "text", { virtual = true, value = general[1] and general[1].value or "", check = ip4, need = true, when = own, options = known, hint = ms[1] }),
       F("dns2", "Secondary", "text", { virtual = true, value = general[2] and general[2].value or "", check = ip4, need = true, when = own, options = known, hint = ms[2] }),
       F(DNSMASQ .. "rebind_protection", "Rebind protection", "switch", { hint = "Drops answers in which an outside name points to a home address" }) },
@@ -691,7 +691,7 @@ local PAGES = {
     end
     local relay = tree(LAN .. "pppoerelay.")
     return { status, { title = "PPPoE account", half = true, busy_text = "Saving, the internet reconnects", form = {
-      F(W .. "auto", "Connect", "switch"),
+      F(W .. "auto", "Enabled", "switch"),
       F(W .. "username", "User name", "text", { need = true }),
       F(W .. "password", "Password", "password"),
       F(W .. "mtu", "MTU", "text", { check = num(576, 1500), hint = "Empty: automatic", more = true }),
@@ -711,13 +711,13 @@ local PAGES = {
     local d4, d6, m4, m6 = d .. "duckdns_ipv4.", d .. "duckdns_ipv6.", d .. "myddns_ipv4.", d .. "myddns_ipv6."
     local function on(v, a, b) return v[a .. "enabled"] == "1" or v[b .. "enabled"] == "1" end
     return { { title = "DuckDNS", half = true, kv = { { "IPv4", ddns_state("duckdns_ipv4") }, { "IPv6", ddns_state("duckdns_ipv6") } }, form = {
-      F("name", "Name", "text", { virtual = true, value = get(d4 .. "domain"), hint = "The part before .duckdns.org" }),
+      F("name", "Domain", "text", { virtual = true, value = get(d4 .. "domain"), hint = "The part before .duckdns.org" }),
       F(d4 .. "password", "Token", "password", { also = { d6 .. "password" } }),
       F(d4 .. "enabled", "Update IPv4", "switch"), F(d6 .. "enabled", "Update IPv6", "switch") },
       save = function(v, set)
         local n, token = v.name:lower():gsub("%s", ""):gsub("%.duckdns%.org$", ""), v[d4 .. "password"] or ""
         if on(v, d4, d6) or n ~= "" then
-          if #n > 63 or not n:match("^%w[%w%-]*$") then return "Name: enter it like myhome" end
+          if #n > 63 or not n:match("^%w[%w%-]*$") then return "Domain: enter it like myhome" end
         end
         if token ~= "" and not token:match("^%x+%-%x+%-%x+%-%x+%-%x+$") or token == "" and on(v, d4, d6) and get(d4 .. "password") == "" then
           return "Token: copy it from duckdns.org"
@@ -743,18 +743,18 @@ local PAGES = {
   optical = function()
     local p, o = "rpc.gpon.trsv.info.", "rpc.optical.Interface.1."
     local alarms = {}
-    for _, a in ipairs({ { "rx_rssi", "Received power" }, { "tx_power", "Sent power" }, { "dev_temp", "Temperature" }, { "dev_vcc", "Voltage" }, { "laser_bias", "Laser bias" } }) do
+    for _, a in ipairs({ { "rx_rssi", "RX power" }, { "tx_power", "TX power" }, { "dev_temp", "Temperature" }, { "dev_vcc", "Voltage" }, { "laser_bias", "Laser bias" } }) do
       local v = get(p .. "alarms." .. a[1])
       alarms[#alarms + 1] = { a[2], { t = v, s = v == "Normal" and "on" or "bad" } }
     end
     return { { title = "Optical signal", half = true, kv = {
       { "Link", state(get(o .. "Status") == "Up", "Up", "Down") },
-      { "Received power", number(p .. "status.DS_Rx_RSSI", "%.2f dBm") },
-      { "Sent power", number(p .. "status.US_TX_Power", "%.2f dBm") },
+      { "RX power", number(p .. "status.DS_Rx_RSSI", "%.2f dBm") },
+      { "TX power", number(p .. "status.US_TX_Power", "%.2f dBm") },
       { "Temperature", number(p .. "status.Temperature", "%.1f °C") },
       { "Voltage", number(p .. "status.VCC", "%.2f V") },
       { "Laser bias", number(p .. "status.US_Tx_BIAS", "%.1f mA") },
-      { "Receive errors", get(o .. "Stats.ErrorsReceived") } } },
+      { "RX errors", get(o .. "Stats.ErrorsReceived") } } },
       { title = "Alarms", half = true, kv = alarms } }
   end,
 
@@ -770,9 +770,9 @@ local PAGES = {
   guest = function() return { wifi_form(GUESTS[1], true), wifi_form(GUESTS[2], true) } end,
 
   access = function()
-    local modes = { { "unlock", "Everyone except the blocked devices" }, { "lock", "Only the allowed devices" }, { "disabled", "No filter" } }
+    local modes = { { "unlock", "Block listed devices" }, { "lock", "Allow only listed devices" }, { "disabled", "Off" } }
     return { { title = "MAC filter", busy_text = "Saving, the Wi-Fi restarts for a few seconds", form = {
-      F("uci.wireless.wifi-ap.@ap1.acl_mode", "Who may connect", "select", { options = modes, also = { "uci.wireless.wifi-ap.@ap0.acl_mode" } }) },
+      F("uci.wireless.wifi-ap.@ap1.acl_mode", "Mode", "select", { options = modes, also = { "uci.wireless.wifi-ap.@ap0.acl_mode" } }) },
       note = "Applies to both bands. Phones with a private Wi-Fi address change their MAC address per network.",
       save = function(v)
         if v["uci.wireless.wifi-ap.@ap1.acl_mode"] == "lock" and not next(tree("uci.wireless.wifi-ap.@ap1.acl_accept_list.")) then
@@ -847,7 +847,7 @@ local PAGES = {
     end
     return { port_card(), L("Port settings", "", { C("port", "Port", "text", { static = true }), C("enable", "On", "switch"),
       C("speed", "Speed", "select", { options = { { "auto", "Auto" }, { "1000", "1000 Mbit/s" }, { "100", "100 Mbit/s" }, { "10", "10 Mbit/s" } } }),
-      C("rx", "Received", "text", { static = true }), C("tx", "Sent", "text", { static = true }), C("err", "Errors in / out", "text", { static = true }) }, {
+      C("rx", "RX", "text", { static = true }), C("tx", "TX", "text", { static = true }), C("err", "Errors RX / TX", "text", { static = true }) }, {
       items = rows, fixed = true, change = function(row, v)
         local p = "uci.ethernet.port.@" .. row.id .. "."
         return write({ [p .. "enable"] = v.enable, [p .. "speed"] = v.speed })
@@ -872,8 +872,8 @@ local PAGES = {
     return { L("IPv4 port forwarding", FW .. "portforward.", {
       C("enabled", "On", "switch", { value = "1" }), C("name", "Name", "text", { need = true, check = name }),
       C(port, "Protocol", "select", { value = "tcp", options = PROTO4 }),
-      C("src_dport", "WAN port", "text", { need = true, check = ports, options = known }), C("dest_ip", "Device", "text", { need = true, check = in_lan, options = suggest("IPv4") }),
-      C("dest_port", "Device port", "text", { need = true, check = ports, options = known }), C("src_ip", "Only from", "text", { check = net4, hint = "Empty: anyone" }) }, {
+      C("src_dport", "WAN port", "text", { need = true, check = ports, options = known }), C("dest_ip", "LAN IP", "text", { need = true, check = in_lan, options = suggest("IPv4") }),
+      C("dest_port", "LAN port", "text", { need = true, check = ports, options = known }), C("src_ip", "Source IP", "text", { check = net4, hint = "Empty: anyone" }) }, {
       unique = "name", sort = "name", defaults = { src = "wan", dest = "lan", family = "ipv4", target = "DNAT" },
       filter = function(r) return r.src == "wan" and r.target == "DNAT" and r.family ~= "ipv6" and r.name ~= "DMZ rule" end,
       check = function(v, row)
@@ -888,10 +888,10 @@ local PAGES = {
           if c and both and not (row and row.id == r._id) and a <= d and c <= b then return "WAN port: already used by " .. (r.name or "another rule") end
         end
       end }),
-      L("IPv6 access to devices", FW .. "pinholerule.", {
+      L("IPv6 pinholes", FW .. "pinholerule.", {
         C("enabled", "On", "switch", { value = "1" }), C("name", "Name", "text", { need = true, check = name }),
-        C(port, "Protocol", "select", { value = "tcp", options = PROTO6 }), C("dest_ip", "Device (IPv6)", "text", { need = true, check = ip6, options = suggest("IPv6") }),
-        C("dest_port", "Port", "text", { check = ports, options = known }), C("src_ip", "Only from", "text", { check = net6, hint = "Empty: anyone" }) }, {
+        C(port, "Protocol", "select", { value = "tcp", options = PROTO6 }), C("dest_ip", "LAN IPv6", "text", { need = true, check = ip6, options = suggest("IPv6") }),
+        C("dest_port", "Port", "text", { check = ports, options = known }), C("src_ip", "Source IP", "text", { check = net6, hint = "Empty: anyone" }) }, {
         unique = "name", sort = "name", defaults = { src = "wan", dest = "lan", family = "ipv6", target = "ACCEPT" },
         filter = function(r) return r.src == "wan" and r.target == "ACCEPT" end }) }
   end,
@@ -902,13 +902,13 @@ local PAGES = {
     return { { title = "UPnP", form = {
       F("uci.upnpd.config.enable_upnp", "UPnP", "switch", { hint = "Programs and consoles may open ports by themselves" }), F("uci.upnpd.config.enable_natpmp", "NAT-PMP", "switch"),
       F("uci.upnpd.config.secure_mode", "Secure mode", "switch", { hint = "A device may only open ports to itself" }) } },
-      { title = "Ports opened by UPnP", cols = { "Name", "Protocol", "WAN port", "Target" }, rows = rows } }
+      { title = "Ports opened by UPnP", cols = { "Name", "Protocol", "WAN port", "Destination" }, rows = rows } }
   end,
 
   dmz = function()
     return { { title = "DMZ", note = "All ports without a rule of their own go to this device. It is then fully reachable from the internet.", form = {
       F(FW .. "dmz.enable", "Enabled", "switch"),
-      F(FW .. "dmz.redirect.dest_ip", "Device", "text", { need = true, check = in_lan, options = suggest("IPv4"), when = { FW .. "dmz.enable", "1" } }) } } }
+      F(FW .. "dmz.redirect.dest_ip", "LAN IP", "text", { need = true, check = in_lan, options = suggest("IPv4"), when = { FW .. "dmz.enable", "1" } }) } } }
   end,
 
   alg = function()
@@ -924,11 +924,11 @@ local PAGES = {
     local actions = { { "ACCEPT", "Allow" }, { "DROP", "Drop" }, { "REJECT", "Reject" } }
     local own = { FW .. "mode", "user" }
     return { { title = "Firewall", form = {
-      F(FW .. "mode", "Level", "select", { options = { { "lax", "Low" }, { "normal", "Normal" }, { "high", "High" }, { "user", "Own rules" } },
-        hint = "Low and Normal allow everything outgoing, High only the common services. The rule tables work on the level Own rules" }),
-      F(FW .. "useroutgoingdefault", "Outgoing without a rule", "select", { options = actions, when = own }),
-      F(FW .. "userincomingdefault", "Incoming without a rule", "select", { options = { actions[2], actions[3] }, when = own }),
-      F(FW .. "internetpingipv4", "Answer IPv4 ping from the internet", "switch"), F(FW .. "internetpingipv6", "Answer IPv6 ping from the internet", "switch") } },
+      F(FW .. "mode", "Level", "select", { options = { { "lax", "Low" }, { "normal", "Normal" }, { "high", "High" }, { "user", "Custom" } },
+        hint = "Low and Normal allow everything outgoing, High only the common services. The rules below apply at the Custom level" }),
+      F(FW .. "useroutgoingdefault", "Default outgoing policy", "select", { options = actions, when = own }),
+      F(FW .. "userincomingdefault", "Default incoming policy", "select", { options = { actions[2], actions[3] }, when = own }),
+      F(FW .. "internetpingipv4", "Respond to IPv4 ping from WAN", "switch"), F(FW .. "internetpingipv6", "Respond to IPv6 ping from WAN", "switch") } },
       rule_list("IPv4 rules", FW .. "userrule.@.", net4), rule_list("IPv6 rules", FW .. "userrule_v6.@.", net6) }
   end,
 
@@ -944,7 +944,7 @@ local PAGES = {
       { title = "File sharing (Samba)", half = true, form = {
         F(S .. "enabled", "Enabled", "switch", { also = { S .. "filesharing" } }), F(S .. "name", "Router name", "text", { need = true, check = name, when = on }),
         F(S .. "workgroup", "Workgroup", "text", { need = true, check = name, when = on }), F(S .. "description", "Description", "text", { when = on }),
-        F(U .. "authentication", "Ask for a password", "switch", { when = on }), F(U .. "username1", "User name", "text", { check = name, when = login }),
+        F(U .. "authentication", "Require password", "switch", { when = on }), F(U .. "username1", "User name", "text", { check = name, when = login }),
         F(U .. "password1", "Password", "password", { when = login }) } },
       { title = "Media server (DLNA)", half = true, form = { F("uci.dlnad.config.enabled", "Enabled", "switch"),
         F("uci.dlnad.config.friendly_name", "Name", "text", { need = true, when = { "uci.dlnad.config.enabled", "1" } }) } },
@@ -959,13 +959,13 @@ local PAGES = {
       table.insert(calls, 1, { c.Direction == "1" and "Incoming" or "Outgoing", c.Remoteparty, c.startTime, c.connectedTime ~= "0" and c.endTime or "Not answered" })
     end
     for i = #calls, 41, -1 do calls[i] = nil end
-    return { { title = "Telephony", half = true, form = { F(G .. "enabled", "Enabled", "switch"), F(G .. "no_answer_timeout", "Hang up after (s)", "text", { check = num(0, 600), hint = "0: never" }) } },
+    return { { title = "Telephony", half = true, form = { F(G .. "enabled", "Enabled", "switch"), F(G .. "no_answer_timeout", "No-answer timeout (s)", "text", { check = num(0, 600), hint = "0: off" }) } },
       { title = "SIP server", half = true, note = "Telekom fills these in by itself for its own phone service.", form = {
         F(N .. "domain_name", "Domain", "text", { check = host }), F(N .. "primary_registrar", "Registrar", "text", { check = host }), F(N .. "primary_registrar_port", "Registrar port", "text", { check = num(1, 65535), more = true }),
         F(N .. "primary_proxy", "Proxy", "text", { check = host }), F(N .. "primary_proxy_port", "Proxy port", "text", { check = num(1, 65535), more = true }),
-        F(N .. "reg_expire", "Registration time (s)", "text", { check = num(60, 86400), more = true }) } },
-      L("SIP accounts", "rpc.mmpbx.sip_profile.", { C("enabled", "On", "switch"), C("uri", "Number", "text"), C("user_name", "User name", "text"),
-        C("display_name", "Shown name", "text"), C("password", "Password", "password", { hint = "Leave empty to keep the current one" }) }, { fixed = true }),
+        F(N .. "reg_expire", "Registration expiry (s)", "text", { check = num(60, 86400), more = true }) } },
+      L("SIP accounts", "rpc.mmpbx.sip_profile.", { C("enabled", "On", "switch"), C("uri", "SIP URI", "text"), C("user_name", "User name", "text"),
+        C("display_name", "Display name", "text"), C("password", "Password", "password", { hint = "Leave empty to keep the current one" }) }, { fixed = true }),
       { title = "Call log", cols = { "Direction", "Number", "Start", "End" }, rows = calls, actions = #calls > 0 and { { name = "clear", label = "Clear", confirm = "Deletes all entries.",
         run = function() return write({ ["rpc.mmpbx.calllog.clear"] = "1" }) end } } or nil } }
   end,
@@ -995,12 +995,12 @@ local PAGES = {
     local on = { c .. "state", "1" }
     return { { title = "Sign-in password", half = true, login = ngx.ctx.session:getusername() },
       { title = "SSH", half = true, form = { F("uci.dropbear.dropbear.@lan.enable", "SSH from the LAN", "switch", { hint = "Turning it off closes root access too" }) } },
-      { title = "Remote management by Telekom (CWMP)", form = {
-        F(c .. "state", "Enabled", "switch"), F(c .. "acs_url", "Server", "text", { need = true, when = on }), F(c .. "acs_user", "User name", "text", { when = on }),
-        F(c .. "acs_pass", "Password", "password", { when = on }), F(c .. "periodicinform_interval", "Report every (s)", "text", { need = true, check = num(30, 2147483), when = on }),
-        F(c .. "connectionrequest_username", "Connection request user", "text", { more = true, when = on }), F(c .. "connectionrequest_password", "Connection request password", "password", { more = true, when = on }),
+      { title = "TR-069 (CWMP) remote management", form = {
+        F(c .. "state", "Enabled", "switch"), F(c .. "acs_url", "ACS URL", "text", { need = true, when = on }), F(c .. "acs_user", "ACS user name", "text", { when = on }),
+        F(c .. "acs_pass", "ACS password", "password", { when = on }), F(c .. "periodicinform_interval", "Inform interval (s)", "text", { need = true, check = num(30, 2147483), when = on }),
+        F(c .. "connectionrequest_username", "Connection request user name", "text", { more = true, when = on }), F(c .. "connectionrequest_password", "Connection request password", "password", { more = true, when = on }),
         F(c .. "connectionrequest_port", "Connection request port", "text", { more = true, when = on, need = true, check = num(1, 65535) }) },
-        note = "Telekom sets up TV and phone and updates the firmware through this." } }
+        note = "Used by Telekom: it sets up TV and phone and updates the firmware through this." } }
   end,
 
   time = function()
@@ -1008,12 +1008,12 @@ local PAGES = {
     local zones = {}
     for _, z in ipairs(dofile("/www/lua/tz_helper.lua")) do zones[#zones + 1] = { z[1], z[2] } end
     return { { title = "Time", kv = { { "Router time", os.date("%Y-%m-%d %H:%M:%S") }, { "Synchronised", state(get("uci.system.ntp.synced"), "Yes", "No") } }, form = {
-      F(S .. "network_timezone", "Time zone from the provider", "switch"),
+      F(S .. "network_timezone", "Time zone from provider", "switch"),
       F("zone", "Time zone", "select", { virtual = true, value = get(S .. "timezone") .. "_timezone_" .. get(S .. "zonename"), options = zones, when = { S .. "network_timezone", "0" } }) },
       save = function(v, set)
         if v[S .. "network_timezone"] == "0" then set[S .. "timezone"], set[S .. "zonename"] = v.zone:match("^(.*)_timezone_(.*)$") end
       end },
-      L("Time servers", "uci.system.ntp.server.@.", { C("value", "Address", "text", { need = true, check = host }) }, { unique = "value" }) }
+      L("NTP servers", "uci.system.ntp.server.@.", { C("value", "Address", "text", { need = true, check = host }) }, { unique = "value" }) }
   end,
 
   maintenance = function()
@@ -1022,13 +1022,13 @@ local PAGES = {
     return { { title = "Backup", half = true, note = "The file holds all settings, passwords included. Restoring restarts the router.",
       actions = { { label = "Download backup", download = config, post = "export_config", file = "config.bin" } },
       upload = { url = config .. "?action=import_config", field = "configfile", label = "Restore", confirm = "All settings are replaced by those in the file and the router restarts." } },
-      { title = "Restart", half = true, kv = { { "Last restart", last_restart() }, { "Planned", get("uci.system.scheduledreboot.enabled") == "1" and get(R .. "scheduledreboot"):gsub("[TZ]", " ") or "None" } },
-        form = { F("at", "Restart at", "datetime-local", { virtual = true, value = "", need = true, check = function(v) if not v:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d$") or v <= os.date("%Y-%m-%dT%H:%M") then return "choose a time in the future" end end }) },
-        submit = "Plan it", save = function(v, set)
+      { title = "Restart", half = true, kv = { { "Last restart", last_restart() }, { "Scheduled", get("uci.system.scheduledreboot.enabled") == "1" and get(R .. "scheduledreboot"):gsub("[TZ]", " ") or "None" } },
+        form = { F("at", "Restart time", "datetime-local", { virtual = true, value = "", need = true, check = function(v) if not v:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d$") or v <= os.date("%Y-%m-%dT%H:%M") then return "choose a time in the future" end end }) },
+        submit = "Schedule", save = function(v, set)
           set[R .. "scheduledreboot"], set["uci.system.scheduledreboot.enabled"], set[R .. "scheduledrebootreason"] = v.at .. ":00Z", "1", "GUI"
         end,
         actions = { { name = "reboot", label = "Restart now", away = true, confirm = "The internet and the Wi-Fi stop for about three minutes.", run = function() return write({ [R .. "reboot"] = "GUI" }) end } } },
-      { title = "Firmware", half = true, kv = { { "Running", get(R .. "fwupgrade.activebank") }, { "Version", get(R .. "SoftwareVersion") } },
+      { title = "Firmware", half = true, kv = { { "Active bank", get(R .. "fwupgrade.activebank") }, { "Version", get(R .. "SoftwareVersion") } },
         upload = get("uci.web.uiconfig.@uidefault.upgradefw") == "1" and { url = config .. "?action=upgradefw", field = "upgradefile", label = "Install", confirm = "Installing another firmware can remove root access and this interface. Do not unplug the router." } or nil },
       { title = "Factory reset", half = true, note = "Deletes every setting, the changes made over SSH included.",
         actions = { { name = "reset", label = "Reset", danger = true, away = true, confirm = "Everything set up on this router is lost, root access and this interface may go too.", run = function()
@@ -1047,7 +1047,7 @@ local PAGES = {
     for i = #rows, math.max(#rows - 199, 1), -1 do last[#last + 1] = rows[i] end
     return { { title = "System log", search = true, note = "Latest 200 entries, newest first. The routine line checks of every few seconds are left out.", cols = { "Time", "Level", "Source", "Message" }, rows = last,
       actions = { { label = "Download all", download = "/modals/logviewer-modal.lp", post = "export_log", file = "router-log.txt" } } },
-      { title = "Remote log server", form = { F(S .. "log_ip", "Address", "text", { check = ip4, hint = "Empty: off" }), F(S .. "log_port", "Port", "text", { check = num(1, 65535), hint = "Empty: 514" }) } } }
+      { title = "Remote syslog", form = { F(S .. "log_ip", "Address", "text", { check = ip4, hint = "Empty: off" }), F(S .. "log_port", "Port", "text", { check = num(1, 65535), hint = "Empty: 514" }) } } }
   end,
 
   diagnostics = function()
@@ -1064,7 +1064,7 @@ local PAGES = {
     end
     return { check, ping, trace, { title = "Packet capture", submit = "Start", busy = running == "Requested", actions = actions,
       kv = { { "State", running == "Requested" and "Running" or running == "Complete" and "Ready to download" or "Not started" } },
-      form = running ~= "Requested" and { F(T .. "interface", "Interface", "select", { options = list }), F(T .. "count", "Packets at most", "text", { need = true, check = num(1, 30000) }) } or nil,
+      form = running ~= "Requested" and { F(T .. "interface", "Interface", "select", { options = list }), F(T .. "count", "Max packets", "text", { need = true, check = num(1, 30000) }) } or nil,
       save = function(_, set) set[T .. "saveonusb"], set[T .. "state"] = "0", "Requested" end } }
   end,
 }

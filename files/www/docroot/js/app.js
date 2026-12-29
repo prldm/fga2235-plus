@@ -8,14 +8,14 @@
     ["Wireless", null, "M12 18h.01M9.2 15.2a4 4 0 0 1 5.6 0M6.3 12.3a8 8 0 0 1 11.4 0M3.5 9.5a12 12 0 0 1 17 0",
       [["Networks", "networks"], ["Guest network", "guest"], ["Clients", "wclients"], ["MAC filter", "access"], ["Nearby networks", "nearby"], ["Telekom hotspot", "hotspot"]]],
     ["LAN", null, "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
-      [["Address and DHCP", "lan"], ["Devices", "clients"], ["Ports", "ports"], ["Routing", "routing"]]],
+      [["LAN and DHCP", "lan"], ["Devices", "clients"], ["Ports", "ports"], ["Routing", "routing"]]],
     ["NAT", null, "M4 8h13l-3-3M20 16H7l3 3",
       [["Port forwarding", "forwarding"], ["UPnP", "upnp"], ["DMZ", "dmz"], ["ALG", "alg"]]],
     ["Firewall", "firewall", "M12 3l8 3v6c0 5-3.500 8-8 9c-4.500-1-8-4-8-9V6z"],
     ["USB sharing", "sharing", "M4 7h6l2 2h8v10H4z"],
     ["Telephony", "telephony", "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"],
     ["System", null, "M4 5h16v10H4zM8 20h8M12 15v5",
-      [["Status", "status"], ["Administration", "admin"], ["Time", "time"], ["Backup and restart", "maintenance"], ["Log", "log"], ["Diagnostics", "diagnostics"]]]
+      [["Status", "status"], ["Administration", "admin"], ["Time and NTP", "time"], ["Backup and restart", "maintenance"], ["Log", "log"], ["Diagnostics", "diagnostics"]]]
   ];
   var REFRESH = { dashboard: 1, wclients: 1, clients: 1, traffic: 1 };
   var cache = {}, loading = {}, dirty = false, lists = 0, page, history = [], last, lastConns, ticks = 0;
