@@ -12,6 +12,12 @@ if not session or not session:hasAccess("/modals/sysstatus-modal.lp") then
 end
 local TABLE = '<table class="table table-striped table-condensed"><tbody>'
 
+-- numbers for the rings in the page header
+if ngx.req.get_uri_args().data == "1" then
+  ngx.print(table.concat({ st.load() }, " "))
+  ngx.exit(ngx.HTTP_OK)
+end
+
 local cpu = st.rates().cpu
 local mem = st.readfile("/proc/meminfo") or ""
 local function mb(k) return (tonumber(mem:match(k .. ":%s*(%d+)")) or 0) / 1024 end

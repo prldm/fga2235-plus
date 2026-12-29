@@ -332,14 +332,14 @@ a:hover, a:focus { color: #a9c6e6 !important; }
 
 /* Top bar: Telekom logo replaced with the model name */
 .rleft {
-  background: linear-gradient(90deg, #17222e 0%, #2f5277 55%, #17222e 100%) !important;
-  border-bottom: 1px solid #7fa6d0 !important;
-  height: 70px !important;
+  background: #15181b !important;
+  border-bottom: 1px solid #2b3035 !important;
+  height: 60px !important;
 }
 .rleft2 {
-  background-color: #101214 !important;
-  border-bottom: 1px solid #23282c !important;
-  height: 70px !important;
+  background-color: #15181b !important;
+  border-bottom: 1px solid #2b3035 !important;
+  height: 60px !important;
 }
 .rleft-footer {
   background-color: #0c0e10 !important;
@@ -557,10 +557,10 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
 
 /* Model name in the top bar */
 .rleft::after {
-  content: "FGA2235";
+  content: "Technicolor FGA2235";
   position: absolute;
   left: 20px;
-  line-height: 70px;
+  line-height: 60px;
   color: #ffffff;
   font-size: 22px;
   font-weight: bold;
@@ -593,3 +593,39 @@ input[type="checkbox"], input[type="radio"] { filter: brightness(1.1); }
 .modal-body .socket p { color: #1a1a1a !important; }
 .loading-wrapper { background: rgba(16, 18, 20, .75) !important; }
 .modal .loading, .smallcard .loading { background-color: #191c1f !important; }
+
+/* Main page header: a box like the cards, with the name, load rings, LED switch and user menu */
+.rleft2 { display: none !important; }
+.fixheigh {
+  display: flex;
+  align-items: center;
+  height: auto !important;
+  min-height: 60px;
+  margin: 20px 0 !important;
+  padding: 0 14px;
+  background: linear-gradient(135deg, #223c58 0%, #3f6a96 100%);
+  border: 1px solid #2b3035;
+  border-bottom-color: #7fa6d0;
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+.fixheigh::before, .fixheigh::after { display: none !important; }
+.topbar-name { order: 1; display: flex; align-items: center; gap: 10px; color: #ffffff; font-size: 18px; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.topbar-name svg { stroke: #ffffff; }
+.topbar-rings { order: 2; display: flex; gap: 26px; margin-left: 40px; cursor: pointer; }
+.topbar-leds { order: 3; display: flex; align-items: center; gap: 8px; margin: 0 18px 0 auto !important; }
+.topbar-leds label { margin: 0 !important; color: #ffffff !important; }
+.topbar-leds .switchOn, .topbar-leds .switcherOn { background-color: #a9c6e6 !important; color: #0f2438 !important; border-color: #dbe7f3 !important; }
+.fixheigh .signin { order: 4; float: none; margin: 0 !important; padding: 0 !important; }
+.fixheigh .signin:empty { display: none; }
+.fixheigh .signin .btn { background-color: #3f6a96 !important; border-color: #a9c6e6 !important; color: #ffffff !important; }
+.fixheigh .signin .btn:hover { background-color: #4f7fb0 !important; }
+.fixheigh .signin .caret { border-top-color: #ffffff !important; }
+.ring { display: flex; align-items: center; gap: 9px; line-height: 1.2; }
+.ring circle { fill: none; stroke: rgba(255,255,255,.2); stroke-width: 3.5; }
+.ring .ring-value { stroke: #ffffff; stroke-linecap: round; transition: stroke-dasharray .6s; }
+.ring b { display: block; color: #ffffff; font-size: 14px; }
+.ring small { color: #dbe7f3; font-size: 12px; }
+.ring-warn .ring-value { stroke: #fbbf24; }
+.ring-bad .ring-value { stroke: #f87171; }
+@media (max-width: 767px) { .topbar-rings { gap: 10px; margin-left: 14px; } .ring div, .topbar-leds label { display: none; } }

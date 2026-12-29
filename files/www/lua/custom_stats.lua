@@ -73,6 +73,17 @@ function M.rates()
   return last
 end
 
+-- CPU, RAM and connection table use in percent
+function M.load()
+  local mem = M.readfile("/proc/meminfo") or ""
+  local total = tonumber(mem:match("MemTotal:%s*(%d+)")) or 0
+  local avail = tonumber(mem:match("MemAvailable:%s*(%d+)")) or 0
+  local count = tonumber(M.readfile("/proc/sys/net/netfilter/nf_conntrack_count") or "") or 0
+  local max = tonumber(M.readfile("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 0
+  return M.rates().cpu, total > 0 and math.floor((total - avail) * 100 / total) or 0,
+    max > 0 and math.floor(count * 100 / max) or 0
+end
+
 -- Ask a DNS server for example.com. Returns milliseconds, or nil when it does not answer.
 function M.dnstime(server)
   local sock = ngx.socket.udp()
