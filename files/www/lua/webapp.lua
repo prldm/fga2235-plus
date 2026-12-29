@@ -11,6 +11,7 @@
 local proxy = require("datamodel")
 local json = require("dkjson")
 local st = require("custom_stats")
+local random_key = require("web.post_helper").getRandomKey
 local untaint, format = string.untaint, string.format
 local get, readfile = st.get, st.readfile
 
@@ -235,7 +236,7 @@ local function save_row(card, id, v)
   local add = card.base:gsub("@%.$", "")
   local path = add .. id .. "."
   if not row then
-    local new = proxy.add(add, card.named and format("%08x%08x", math.random(0, 2 ^ 31 - 1), math.random(0, 2 ^ 31 - 1)) or nil)
+    local new = proxy.add(add, card.named and random_key() or nil)
     if not new then return "The router refused the new row" end
     path = add .. (card.base ~= add and "@" or "") .. untaint(tostring(new)) .. "."
     for k, x in pairs(card.defaults or {}) do set[k] = x end
@@ -455,7 +456,7 @@ end
 
 -- ---- LAN
 local function new_lease(label, m, ip)
-  local new = proxy.add("uci.dhcp.host.", format("%08x%08x", math.random(0, 2 ^ 31 - 1), math.random(0, 2 ^ 31 - 1)))
+  local new = proxy.add("uci.dhcp.host.", random_key())
   if not new then return "The router refused the new row" end
   local p = "uci.dhcp.host.@" .. untaint(tostring(new)) .. "."
   return write({ [p .. "name"] = (label:gsub("[^%w%-]", "-")), [p .. "mac"] = m, [p .. "ip"] = ip })
