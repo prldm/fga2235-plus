@@ -396,13 +396,19 @@
   }
 
   function drawMenu() {
-    menu.replaceChildren.apply(menu, MENU.map(function (m) {
-      var subs = m[3] || [], open = m[1] === page || subs.some(function (s) { return s[1] === page; });
-      function entry(id, cls) { return { type: "button", "class": cls, onclick: function () { show(id); }, onmouseenter: function () { if (!cache[id] && id !== "traffic") { load(id, true); } } }; }
+    var where = "";
+    var items = MENU.map(function (m) {
+      var subs = m[3] || [], sub = subs.filter(function (s) { return s[1] === page; })[0], open = m[1] === page || !!sub;
+      if (open) { where = m[0] + (sub ? " / " + sub[0] : ""); }
+      // on a phone the menu closes after a choice, but stays open to show the pages of a group
+      function entry(id, cls) { return { type: "button", "class": cls, onclick: function () { if (cls.indexOf("x-group") < 0 || !subs.length) { menu.classList.remove("open"); } show(id); }, onmouseenter: function () { if (!cache[id] && id !== "traffic") { load(id, true); } } }; }
       var first = m[1] || subs[0][1];
       return h("div", {}, h("button", entry(first, "x-group" + (open ? " open" : "")), icon(m[2]), m[0]),
         open && subs.length ? h("div", { "class": "x-subs" }, subs.map(function (s) { return h("button", entry(s[1], s[1] === page ? "current" : ""), s[0]); })) : null);
-    }));
+    });
+    var bar = h("button", { type: "button", "class": "x-bar", "aria-expanded": menu.classList.contains("open") }, icon("M4 7h16M4 12h16M4 17h16"), where);
+    bar.onclick = function () { bar.setAttribute("aria-expanded", menu.classList.toggle("open")); };
+    menu.replaceChildren.apply(menu, [bar].concat(items));
   }
 
   menu = h("nav", { "class": "x-menu" }); view = h("main", { "class": "x-view" }); toast = h("div", { "class": "x-toast", role: "status" });
