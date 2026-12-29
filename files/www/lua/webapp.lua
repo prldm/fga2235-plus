@@ -680,7 +680,10 @@ local PAGES = {
       F("dns2", "Secondary", "text", { virtual = true, value = general[2] and general[2].value or "", check = ip4, need = true, when = own, options = known, hint = ms[2] }),
       F(DNSMASQ .. "rebind_protection", "Rebind protection", "switch", { hint = "Drops answers in which an outside name points to a home address" }) },
       save = function(v, set)
-        if #general < 2 then return end
+        if #general < 2 then
+          if v.mode == mode and mode == "telekom" then return end
+          return "Servers: the router has no own DNS entries yet, load config/dns.uci first"
+        end
         if v.mode == "telekom" then v.dns1, v.dns2 = provider[1], provider[2] end
         set[general[1].path], set[general[2].path] = v.dns1, v.dns2
       end }
