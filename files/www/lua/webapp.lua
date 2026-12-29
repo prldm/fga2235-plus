@@ -654,7 +654,8 @@ local PAGES = {
   end,
 
   traffic = function()
-    return { { title = "Throughput", chart = true }, { title = "Traffic by device", conns = get("rpc.xcustom.conns") } }
+    return { { title = "Throughput", chart = true }, { title = "Traffic by device", conns = get("rpc.xcustom.conns"),
+      note = "Totals cover currently open connections only. Speeds are approximate." } }
   end,
 
   -- ---- Internet
