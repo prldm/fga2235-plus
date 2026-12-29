@@ -65,10 +65,15 @@ if #domains > 0 then
   end
   ngx.print('</tbody></table>')
 end
-ngx.print([[</div><script>
+ngx.print('</div>')
+ngx.print(ui_helper.createFooter())
+if editable then
+  ngx.print([[<script>
+$("#modal-no-change").hide();
+$("#modal-changes").show();
 $(".xd-set").click(function () {
-  $("input[name=dns1]").val($(this).data("a")).change();
-  $("input[name=dns2]").val($(this).data("b")).change();
+  $("input[name=dns1]").val($(this).data("a"));
+  $("input[name=dns2]").val($(this).data("b"));
 });
 </script>]])
-ngx.print(ui_helper.createFooter())
+end
